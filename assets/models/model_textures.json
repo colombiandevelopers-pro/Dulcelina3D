@@ -1,0 +1,32 @@
+[
+  {
+    "input": "assets/models/trooper/Trooper.PCX",
+    "output": "assets/models/trooper/trooper.mwtex",
+    "size": 128
+  },
+  {
+    "input": "assets/models/br_ambulance/br_flashers.jpg",
+    "output": "assets/models/br_ambulance/br_flashers.mwtex",
+    "size": 128
+  },
+  {
+    "input": "assets/models/br_ambulance/br_ambutires.jpg",
+    "output": "assets/models/br_ambulance/br_ambutires.mwtex",
+    "size": 128
+  },
+  {
+    "input": "assets/models/br_ambulance/br_ambulance2.jpg",
+    "output": "assets/models/br_ambulance/br_ambulance2.mwtex",
+    "size": 128
+  },
+  {
+    "input": "assets/models/br_ambulance/br_ambulance1.jpg",
+    "output": "assets/models/br_ambulance/br_ambulance1.mwtex",
+    "size": 128
+  },
+  {
+    "input": "assets/models/br_ambulance/br_ambuwindows.jpg",
+    "output": "assets/models/br_ambulance/br_ambuwindows.mwtex",
+    "size": 128
+  }
+]

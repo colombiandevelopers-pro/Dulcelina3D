@@ -1,0 +1,103 @@
+# Dulcelina 3d engine (c) copyright 2026 Colombian Developers
+# Licensed under the GNU General Public License, version 2 (GPL-2.0).
+# See LICENSE for details.
+# ---------------------------------------------------------------------------
+# Dulcelina 3d engine - Build para Sega Dreamcast (SH-4 little-endian)
+#
+#   mingw32-make -f Makefile.dc
+#       -> build/dreamcast/*.o (compilacion SH-4 de todo el nucleo)
+# ---------------------------------------------------------------------------
+DC_TC    ?= D:/proyectos/macondo/macondo/.toolchain/console-ports/sh4-toolchain/sh-elf
+KOS_BASE ?= D:/proyectos/macondo/macondo/.toolchain/console-ports/dreamcast
+CC        = $(DC_TC)/bin/sh-elf-gcc.exe
+
+CFLAGS = -std=gnu99 -O2 -Wall -Wextra -Wno-unused-parameter \
+         -m4-single-only -ml -ffunction-sections -fdata-sections \
+         -DMW_TARGET_DC=1 -DMW_DC_USE_KOS=1 -DNDEBUG=1 \
+         -D_arch_dreamcast -D_arch_sub_pristine \
+         -Isrc/core -Isrc/render -Isrc/world -Isrc/game \
+         -isystem $(KOS_BASE)/include \
+         -isystem $(KOS_BASE)/kernel/arch/dreamcast/include \
+         -isystem $(KOS_BASE)/addons/include
+
+LDFLAGS = -m4-single-only -ml -nostartfiles -Wl,--gc-sections \
+          -T$(KOS_BASE)/utils/ldscripts/shlelf.xc \
+          -L$(KOS_BASE)/lib/dreamcast -L$(KOS_BASE)/addons/lib/dreamcast \
+          -Wl,--start-group -lkallisti -lc -lm -lgcc -Wl,--end-group
+
+CORE = \
+  src/core/mw_fixed.c \
+  src/core/mw_math.c \
+  src/core/mw_arena.c \
+  src/core/mw_noise.c \
+  src/core/mw_audio.c \
+  src/core/mw_pack.c \
+  src/core/mw_file.c \
+  src/core/mw_profile.c \
+  src/render/mw_palette.c \
+  src/render/mw_texture.c \
+  src/render/mw_render.c \
+  src/render/mw_model.c \
+  src/render/mw_font.c \
+  src/world/mw_terrain.c \
+  src/world/mw_portal.c \
+  src/world/mw_planet.c \
+  src/world/mw_system.c \
+  src/world/mw_living.c \
+  src/world/mw_stream.c \
+  src/game/mw_input.c \
+  src/game/mw_entity.c \
+  src/game/mw_physics.c \
+  src/game/mw_planet_player.c \
+  src/game/mw_particles.c \
+  src/game/mw_rpg.c \
+  src/game/mw_town.c \
+  src/game/mw_interior.c \
+  src/game/mw_dungeon.c \
+  src/game/mw_quest.c \
+  src/game/mw_script.c \
+  src/game/mw_nav.c \
+  src/game/mw_weather.c \
+  src/game/mw_app_ui.c \
+  src/game/mw_app_modals.c \
+  src/game/mw_app_map.c \
+  src/game/mw_app.c \
+  src/platform/dreamcast/main_dc.c \
+  src/platform/dreamcast/mw_dc_pvr.c
+
+OUT = build/dreamcast
+OBJS = $(patsubst src/%.c,$(OUT)/%.o,$(CORE))
+
+OBJCOPY  = $(DC_TC)/bin/sh-elf-objcopy.exe
+SCRAMBLE ?= D:/proyectos/macondo/macondo/.toolchain/console-ports/dc-tools/scramble.exe
+XORRISO  ?= D:/proyectos/macondo/macondo/.toolchain/console-ports/yaul-win64/msys2/usr/bin/xorrisofs.exe
+CDI4DC   ?= D:/proyectos/macondo/macondo/.toolchain/console-ports/img4dc/bin/cdi4dc.exe
+DC_IP_BIN ?=
+
+.PHONY: all cdi clean
+
+all: $(OUT)/dulcelina.elf
+
+$(OUT)/dulcelina.elf: $(OBJS)
+	$(CC) $(OBJS) $(LDFLAGS) -o $@
+	@echo OK: $@ generado
+
+$(OUT)/1ST_READ.BIN: $(OUT)/dulcelina.elf
+	$(OBJCOPY) -R .stack -O binary $< $(OUT)/dulcelina.bin
+	$(SCRAMBLE) $(OUT)/dulcelina.bin $@
+	@echo OK: $@ generado (scrambled)
+
+cdi: $(OUT)/1ST_READ.BIN
+	@if "$(DC_IP_BIN)"=="" (echo ERROR: define DC_IP_BIN=ruta\a\IP.BIN para generar CDI bootable && exit /b 1)
+	@if not exist "$(OUT)\cdroot" mkdir "$(OUT)\cdroot"
+	@copy /Y "$(OUT)\1ST_READ.BIN" "$(OUT)\cdroot\1ST_READ.BIN" >nul
+	"$(XORRISO)" -C 0,0 -V DULCELINA -G "$(DC_IP_BIN)" -joliet -rock -l -o "$(OUT)\dulcelina.iso" "$(OUT)\cdroot"
+	"$(CDI4DC)" "$(OUT)\dulcelina.iso" "$(OUT)\dulcelina.cdi" -d
+	@echo OK: $(OUT)/dulcelina.cdi generado
+
+$(OUT)/%.o: src/%.c
+	@if not exist "$(dir $@)" mkdir "$(dir $@)"
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+clean:
+	@if exist build\dreamcast rmdir /s /q build\dreamcast

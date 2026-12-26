@@ -1,0 +1,137 @@
+Dulcelina 3d engine (c) copyright 2026 Colombian Developers
+Licencia: GNU General Public License, version 2 (GPL-2.0) - ver LICENSE
+
+Sí, pero conviene separar dos objetivos muy distintos: **llegar a algo tipo Daggerfall** es realista; **llegar a un motor tipo Morrowind/Skyrim** ya es otro proyecto. El motor actual tiene ~6.000 líneas y una base técnica buena, pero le falta casi todo lo que convierte un renderizador en un *motor de juego*.
+
+## Veredicto rápido
+
+| Objetivo | Viabilidad | Qué implicaría |
+|---|---|---|
+| **Daggerfall / XnGine** | 🟢 Realista en DOS y hardware similar | Mundo enorme, mazmorras por bloques, sprites 2D, NPCs, misiones, inventario, magia, guardado, audio y herramientas |
+| **Morrowind / Gamebryo** | 🟡 Posible en Windows, pero con otro renderizador | Modelos 3D, animación esquelética, streaming de células, física, IA, scripting, iluminación, UI compleja |
+| **Skyrim / Creation** | 🔴 No realista para este proyecto | Estudio completo, contenido masivo, física, animación facial, clima, modding, etc. |
+
+Daggerfall no era técnicamente muy superior en renderizado: su fuerza era la **escala del mundo y la cantidad de sistemas RPG**. Ahí el motor actual tiene una ventaja: ya tiene terreno procedural, LOD, portales, billboards, origen flotante y punto fijo. La brecha principal no es gráfica, es de **contenido, persistencia y gameplay**.
+
+## Lo que ya tiene como base
+
+- Rasterizador software 8bpp, z-buffer y niebla.
+- Punto fijo determinista y memoria estática.
+- Terreno procedural, sectores/portales y quadtree esférico.
+- Billboards, que sirven perfectamente para NPCs y vegetación tipo Daggerfall.
+- Movimiento, física básica, colisiones simples y HUD.
+- Origen flotante, útil para mundos grandes.
+- HAL multiplataforma.
+
+## Lo que le falta para Daggerfall
+
+### 1. Mundo persistente y streaming
+
+Daggerfall es enorme porque carga y descarga regiones, guarda estado y mantiene coherencia al volver. Falta:
+
+- Streaming de chunks y ciudades.
+- Estado persistente por celda, objeto, NPC y puerta.
+- Guardado/carga completa de partida.
+- Viaje rápido y mapa del mundo.
+- Mazmorras modulares por bloques, no solo terreno abierto.
+- Automapa y brújula.
+
+### 2. Modelos y animación
+
+Daggerfall usa sprites 2D para personajes y objetos, así que los billboards actuales son una base válida. Aun así falta:
+
+- Formato de sprites direccionales.
+- Animación de armas, enemigos y NPCs.
+- Equipo visible.
+- Objetos 3D simples para muebles, puertas y arquitectura.
+- Pipeline de texturas y paletas por región.
+
+### 3. Sistemas RPG
+
+Aquí está el 70% del trabajo de un Daggerfall:
+
+- Atributos, habilidades y niveles.
+- Inventario, equipo, peso, dinero y tiendas.
+- Combate cuerpo a cuerpo y a distancia.
+- Magia, hechizos, escuelas y encantamientos.
+- Diálogo, rumores, gremios, facciones y reputación.
+- Misiones, quests dinámicas y consecuencias.
+- Crimen, guardias, leyes, casas y barcos.
+- Enfermedades, vampiros, hombres lobo, etc.
+
+### 4. NPCs e IA
+
+Ahora mismo no hay NPCs. Haría falta:
+
+- Rutinas diarias y horarios.
+- Navegación por interiores y ciudades.
+- Diálogo y generación de respuestas.
+- Combate y percepción.
+- Persistencia de estado entre visitas.
+- Multitudes con LOD: sprites lejanos, lógica simplificada.
+
+### 5. Audio, UI y presentación
+
+Daggerfall dependía muchísimo de su interfaz y sonido:
+
+- Música y efectos.
+- Menús con ratón: inventario, mapa, diario, hechizos.
+- Fuentes y textos para mucha información.
+- Pantallas de carga, introducción y muerte.
+- Configuración de teclado y guardado.
+
+El motor actual solo tiene HUD de texto y teclado.
+
+### 6. Herramientas
+
+Sin herramientas no hay juego grande:
+
+- Editor de mapas y mazmorras.
+- Editor de NPCs, quests y diálogos.
+- Exportador de sprites, texturas y modelos.
+- Compilador de scripts/eventos.
+- Visor de colisiones y navegación.
+
+### 7. Renderizado que aún falta
+
+Para interiores y ciudades:
+
+- Iluminación dinámica por antorchas y ventanas.
+- Oclusión más allá de portales: PVS, occluders o BSP.
+- Agua animada y clima.
+- Mipmaps o LOD de texturas.
+- Más resolución o UI escalable; 320×200 se queda corto para menús densos.
+- Partículas y efectos.
+
+## Lo que le falta para Morrowind o Skyrim
+
+Esto ya no es “mejorar” el motor actual, sino sustituir partes:
+
+- Renderizador hardware con OpenGL/Direct3D.
+- Coma flotante y precisión para animación y física.
+- Modelos 3D con huesos, morph targets y animación facial.
+- Streaming de células grandes con carga asíncrona.
+- Física de objetos, ragdolls y colisiones complejas.
+- Navmesh y IA avanzada.
+- Scripting tipo Papyrus y editor visual.
+- Shaders, sombras, agua, clima y postproceso.
+- Herramientas de contenido y modding.
+
+En DOS sería imposible; en Windows sería un motor nuevo con otra filosofía.
+
+## Prioridad recomendada
+
+Si el objetivo es acercarse a Daggerfall, yo haría este orden:
+
+1. **Guardado/carga y mundo persistente.**
+2. **Pipeline de sprites y modelos simples.**
+3. **Inventario, estadísticas y combate básico.**
+4. **NPCs con rutinas y diálogo.**
+5. **Mazmorras modulares y ciudades.**
+6. **Audio y UI con ratón.**
+7. **Misiones, facciones y magia.**
+8. **Herramientas de contenido.**
+
+Un buen siguiente hito no sería “añadir más gráficos”, sino una **vertical slice tipo Daggerfall**: un pueblo pequeño, una mazmorra, un NPC con diálogo, inventario, combate, guardado y sonido. Eso demostraría si el motor puede sostener un juego real.
+
+Resumen: **para Daggerfall va por buen camino, pero le falta el juego entero alrededor del renderizador. Para Morrowind/Skyrim habría que rehacer la capa gráfica y el runtime.**

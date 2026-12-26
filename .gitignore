@@ -1,0 +1,22 @@
+# Binarios y artefactos generados
+build/
+*.o
+*.obj
+!assets/models/*.obj
+*.d
+*.exe
+*.PPM
+*.ppm
+*.SAV
+*.sav
+
+# Capturas temporales
+docs/img/*.tmp
+
+# RetroArch / DOSBox Pure
+*.swp
+ra_network.cfg
+
+# Scripts de Python
+__pycache__/
+*.pyc

@@ -1,0 +1,11 @@
+MWPROJ 1
+type=planet
+name=Planeta nuevo
+seed=4242
+radius=30
+slots=0
+variant=0
+weather=0
+hour=9
+yaw=0
+pitch=-100

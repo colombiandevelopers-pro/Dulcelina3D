@@ -1,0 +1,128 @@
+# Dulcelina 3d engine (c) copyright 2026 Colombian Developers
+# Licensed under the GNU General Public License, version 2 (GPL-2.0).
+# See LICENSE for details.
+# ---------------------------------------------------------------------------
+# Dulcelina 3d engine - Build para Game Boy Advance (devkitARM / libtonc)
+#
+#   mingw32-make -f Makefile.gba
+#       -> build/gba/*.o (compilacion ARM7TDMI de todo el nucleo)
+# ---------------------------------------------------------------------------
+DEVKITPRO       := D:/proyectos/macondo/macondo/.toolchain/devkitPro
+DEVKITARM_LOCAL := $(DEVKITPRO)/devkitARM
+DEVKITARM       ?= $(DEVKITARM_LOCAL)
+ifeq ($(wildcard $(DEVKITARM)/bin/arm-none-eabi-gcc.exe),)
+  DEVKITARM := $(DEVKITARM_LOCAL)
+endif
+LIBTONC         := $(DEVKITPRO)/libtonc
+CC               = $(DEVKITARM)/bin/arm-none-eabi-gcc.exe
+OBJCOPY          = $(DEVKITARM)/bin/arm-none-eabi-objcopy.exe
+
+CFLAGS = -std=gnu99 -O2 -Wall -Wextra -Wno-unused-parameter \
+         -mcpu=arm7tdmi -mtune=arm7tdmi -mthumb-interwork \
+         -ffunction-sections -fdata-sections \
+         -DMW_TARGET_GBA=1 -DNDEBUG=1 \
+         -Isrc/core -Isrc/render -Isrc/world -Isrc/game
+
+ROM_CFLAGS  = $(CFLAGS) -DMW_GBA_USE_LIBTONC=1 -I$(LIBTONC)/include
+ROM_LDFLAGS = -specs=gba.specs -mcpu=arm7tdmi -mthumb-interwork \
+              -Wl,--gc-sections -L$(LIBTONC)/lib -ltonc -lm
+
+CORE = \
+  src/core/mw_fixed.c \
+  src/core/mw_math.c \
+  src/core/mw_arena.c \
+  src/core/mw_noise.c \
+  src/core/mw_audio.c \
+  src/core/mw_pack.c \
+  src/core/mw_file.c \
+  src/core/mw_profile.c \
+  src/render/mw_palette.c \
+  src/render/mw_texture.c \
+  src/render/mw_render.c \
+  src/render/mw_model.c \
+  src/render/mw_font.c \
+  src/world/mw_terrain.c \
+  src/world/mw_portal.c \
+  src/world/mw_planet.c \
+  src/world/mw_system.c \
+  src/world/mw_living.c \
+  src/world/mw_stream.c \
+  src/game/mw_input.c \
+  src/game/mw_entity.c \
+  src/game/mw_physics.c \
+  src/game/mw_planet_player.c \
+  src/game/mw_particles.c \
+  src/game/mw_rpg.c \
+  src/game/mw_town.c \
+  src/game/mw_interior.c \
+  src/game/mw_dungeon.c \
+  src/game/mw_quest.c \
+  src/game/mw_script.c \
+  src/game/mw_nav.c \
+  src/game/mw_weather.c \
+  src/game/mw_app_ui.c \
+  src/game/mw_app_modals.c \
+  src/game/mw_app_map.c \
+  src/game/mw_app.c \
+  src/platform/gba/main_gba.c
+
+OUT = build/gba
+OBJS = $(patsubst src/%.c,$(OUT)/%.o,$(CORE))
+ROM_OBJS = $(patsubst src/%.c,$(OUT)/rom/%.o,$(CORE))
+
+.PHONY: all rom clean
+
+all: $(OBJS)
+	@echo OK: todos los objetos ARM7TDMI (GBA) compilados en $(OUT)
+
+$(OUT)/%.o: src/%.c
+	@if not exist "$(dir $@)" mkdir "$(dir $@)"
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+# Rutas calientes en modo ARM (32 bits) con -O3: smull, barrel shifter y 15 regs.
+$(OUT)/core/mw_fixed.o: src/core/mw_fixed.c
+	@if not exist "$(dir $@)" mkdir "$(dir $@)"
+	$(CC) $(CFLAGS) -marm -O3 -c -o $@ $<
+$(OUT)/core/mw_math.o: src/core/mw_math.c
+	@if not exist "$(dir $@)" mkdir "$(dir $@)"
+	$(CC) $(CFLAGS) -marm -O3 -c -o $@ $<
+$(OUT)/render/mw_render.o: src/render/mw_render.c
+	@if not exist "$(dir $@)" mkdir "$(dir $@)"
+	$(CC) $(CFLAGS) -marm -O3 -c -o $@ $<
+$(OUT)/render/mw_model.o: src/render/mw_model.c
+	@if not exist "$(dir $@)" mkdir "$(dir $@)"
+	$(CC) $(CFLAGS) -marm -O3 -c -o $@ $<
+$(OUT)/world/mw_planet.o: src/world/mw_planet.c
+	@if not exist "$(dir $@)" mkdir "$(dir $@)"
+	$(CC) $(CFLAGS) -marm -O3 -c -o $@ $<
+
+$(OUT)/rom/%.o: src/%.c
+	@if not exist "$(dir $@)" mkdir "$(dir $@)"
+	$(CC) $(ROM_CFLAGS) -c -o $@ $<
+$(OUT)/rom/core/mw_fixed.o: src/core/mw_fixed.c
+	@if not exist "$(dir $@)" mkdir "$(dir $@)"
+	$(CC) $(ROM_CFLAGS) -marm -O3 -c -o $@ $<
+$(OUT)/rom/core/mw_math.o: src/core/mw_math.c
+	@if not exist "$(dir $@)" mkdir "$(dir $@)"
+	$(CC) $(ROM_CFLAGS) -marm -O3 -c -o $@ $<
+$(OUT)/rom/render/mw_render.o: src/render/mw_render.c
+	@if not exist "$(dir $@)" mkdir "$(dir $@)"
+	$(CC) $(ROM_CFLAGS) -marm -O3 -c -o $@ $<
+$(OUT)/rom/render/mw_model.o: src/render/mw_model.c
+	@if not exist "$(dir $@)" mkdir "$(dir $@)"
+	$(CC) $(ROM_CFLAGS) -marm -O3 -c -o $@ $<
+$(OUT)/rom/world/mw_planet.o: src/world/mw_planet.c
+	@if not exist "$(dir $@)" mkdir "$(dir $@)"
+	$(CC) $(ROM_CFLAGS) -marm -O3 -c -o $@ $<
+
+$(OUT)/dulcelina.elf: $(ROM_OBJS)
+	$(CC) $(ROM_OBJS) $(ROM_LDFLAGS) -o $@
+
+$(OUT)/dulcelina.gba: $(OUT)/dulcelina.elf
+	$(OBJCOPY) -O binary $< $@
+	@echo OK: $@ generado
+
+rom: $(OUT)/dulcelina.gba
+
+clean:
+	@if exist build\gba rmdir /s /q build\gba

@@ -1,0 +1,7 @@
+frames=60
+bench,scene=0,frames=60,us_frame=690,us_sim=0,us_render=690,tris=124620,draws=119040,spans=649440,shaded=3308640,ztested=3192000,zreject=39960,texels=2996820,written=3056760,mip0=19080,mip1=170760,mip2=195180,mip3=264420,overdraw_x100=108,hash=701a9461
+bench,scene=1,frames=60,us_frame=169,us_sim=0,us_render=169,tris=16680,draws=13500,spans=231480,shaded=3834720,ztested=3834720,zreject=1620,texels=3833100,written=3833100,mip0=192840,mip1=9840,mip2=28800,mip3=0,overdraw_x100=100,hash=0d3f672f
+bench,scene=2,frames=60,us_frame=1151,us_sim=6,us_render=1144,tris=309960,draws=303720,spans=749624,shaded=3786579,ztested=3763539,zreject=516123,texels=3136984,written=3214296,mip0=688904,mip1=54540,mip2=3720,mip3=2460,overdraw_x100=117,hash=f4c6a568
+bench,scene=3,frames=60,us_frame=539,us_sim=0,us_render=539,tris=131308,draws=128425,spans=718187,shaded=5074075,ztested=5074075,zreject=1321955,texels=3752120,written=3752120,mip0=643617,mip1=21697,mip2=23068,mip3=29805,overdraw_x100=135,hash=67756694
+bench,scene=4,frames=60,us_frame=622,us_sim=0,us_render=622,tris=300890,draws=297415,spans=146147,shaded=2567574,ztested=2403354,zreject=191822,texels=2394952,written=2197672,mip0=104034,mip1=19560,mip2=12738,mip3=9815,overdraw_x100=116,hash=0f113228
+bench,scene=5,frames=60,us_frame=950,us_sim=50,us_render=900,tris=89567,draws=82406,spans=699023,shaded=6538779,ztested=6185181,zreject=1212369,texels=4303643,written=4746792,mip0=265157,mip1=113743,mip2=125164,mip3=194959,overdraw_x100=137,hash=e7134ee6

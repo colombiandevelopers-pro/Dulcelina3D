@@ -1,0 +1,70 @@
+# Dulcelina 3d engine (c) copyright 2026 Colombian Developers
+# Licensed under the GNU General Public License, version 2 (GPL-2.0).
+# See LICENSE for details.
+# ---------------------------------------------------------------------------
+# Dulcelina 3d engine - Build para PlayStation 3 (ps3dk / Cell PPU PPC64)
+#
+#   mingw32-make -f Makefile.ps3
+#       -> build/ps3/*.o (compilacion PowerPC64 big-endian de todo el nucleo)
+# ---------------------------------------------------------------------------
+PS3DK ?= D:/proyectos/macondo/macondo/.toolchain/ps3dk/ps3-sdk-v0.39.0-windows-x86_64
+CC     = $(PS3DK)/ppu/bin/powerpc64-ps3-elf-gcc.exe
+
+CFLAGS = -std=gnu99 -O2 -Wall -Wextra -Wno-unused-parameter \
+         -mcpu=cell -ffunction-sections -fdata-sections \
+         -DMW_TARGET_PS3=1 -DNDEBUG=1 \
+         -Isrc/core -Isrc/render -Isrc/world -Isrc/game
+
+CORE = \
+  src/core/mw_fixed.c \
+  src/core/mw_math.c \
+  src/core/mw_arena.c \
+  src/core/mw_noise.c \
+  src/core/mw_audio.c \
+  src/core/mw_pack.c \
+  src/core/mw_file.c \
+  src/core/mw_profile.c \
+  src/render/mw_palette.c \
+  src/render/mw_texture.c \
+  src/render/mw_render.c \
+  src/render/mw_model.c \
+  src/render/mw_font.c \
+  src/world/mw_terrain.c \
+  src/world/mw_portal.c \
+  src/world/mw_planet.c \
+  src/world/mw_system.c \
+  src/world/mw_living.c \
+  src/world/mw_stream.c \
+  src/game/mw_input.c \
+  src/game/mw_entity.c \
+  src/game/mw_physics.c \
+  src/game/mw_planet_player.c \
+  src/game/mw_particles.c \
+  src/game/mw_rpg.c \
+  src/game/mw_town.c \
+  src/game/mw_interior.c \
+  src/game/mw_dungeon.c \
+  src/game/mw_quest.c \
+  src/game/mw_script.c \
+  src/game/mw_nav.c \
+  src/game/mw_weather.c \
+  src/game/mw_app_ui.c \
+  src/game/mw_app_modals.c \
+  src/game/mw_app_map.c \
+  src/game/mw_app.c \
+  src/platform/ps3/main_ps3.c
+
+OUT = build/ps3
+OBJS = $(patsubst src/%.c,$(OUT)/%.o,$(CORE))
+
+.PHONY: all clean
+
+all: $(OBJS)
+	@echo OK: todos los objetos Cell PPU (PlayStation 3) compilados en $(OUT)
+
+$(OUT)/%.o: src/%.c
+	@if not exist "$(dir $@)" mkdir "$(dir $@)"
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+clean:
+	@if exist build\ps3 rmdir /s /q build\ps3

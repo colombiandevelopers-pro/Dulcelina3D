@@ -1,0 +1,60 @@
+Dulcelina 3d engine (c) copyright 2026 Colombian Developers
+Licencia: GNU General Public License, version 2 (GPL-2.0) - ver LICENSE
+
+MOTOR3D - MS-DOS (DJGPP, 32 bits)
+==================================
+
+Contenido:
+  MW3D.EXE       Demo interactiva (VGA Mode 13h, 320x200, 256 colores)
+  MW3DSHOT.EXE   Autotest: renderiza una escena y escribe un PPM
+  CWSDPMI.EXE    Host DPMI (si el DOS anfitrion no trae uno)
+  MW3D.conf      Plantilla para DOSBox / DOSBox Pure
+  PLANETA.conf   Arranque directo en el sistema planetario
+  FLIGHT.conf    Autotest de vuelo: vuela, sube y guarda FLIGHT.PPM
+  DEMO.MDL       Modelo MDL3 de la escena de modelos
+
+Escenas (Tab en el juego):
+  0  Isla procedural
+  1  Portales / sectores
+  2  Sistema planetario: 3 mini planetas; R cambia de planeta y rebasea el
+     origen flotante (el activo queda en 0,0,0)
+  3  Modelos 3D (MDL3): robot convertido desde OBJ; carga binaria en arena
+
+Tambien se puede arrancar directo en una escena:
+  C> MW3D.EXE -scene 3     (modelos MDL3)
+  C> MW3D.EXE -scene 2     (sistema planetario)
+  C> MW3D.EXE -scene 1     (portales)
+
+Ejecucion en DOS real o en DOSBox (desde esta carpeta):
+  C> MW3D.EXE
+
+El .EXE lleva el stub de DJGPP y carga CWSDPMI.EXE automaticamente si esta
+junto al ejecutable. Si el DOS no trae host DPMI y la carga automatica falla:
+  C> CWSDPMI
+  C> MW3D.EXE
+
+En RetroArch + DOSBox Pure:
+  Cargar MW3D.conf como contenido, o arrancar RetroArch con esta carpeta
+  como directorio de trabajo y cargar el .conf. El autoexec hace:
+      mount C .
+      C:
+      MW3D.EXE
+
+Si se lanza RetroArch a mano:
+  cd /d <carpeta con MW3D.conf>
+  retroarch.exe -L <cores>\dosbox_pure_libretro.dll MW3D.conf
+
+Controles:
+  W A S D     mover / volar
+  Flechas     girar / mirar / orientar la nave
+  Shift       correr / turbo de vuelo
+  Espacio     saltar (a pie) / aterrizar (en vuelo)
+  Q / E       subir / bajar (portales y vuelo)
+  F           entrar en vuelo (a pie) / aterrizar (en vuelo)
+  R           cambiar de planeta (solo a pie)
+  Tab         cambiar de escena
+  F1          vuelo libre (escenas planas)
+  Esc         salir
+
+El teclado se lee sondeando la BIOS (int 16h): funciona en hardware real
+y en DOSBox sin instalar manejadores de IRQ propios.
