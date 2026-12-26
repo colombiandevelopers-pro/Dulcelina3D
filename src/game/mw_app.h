@@ -20,6 +20,7 @@
 #include "mw_render.h"
 #include "mw_rpg.h"
 #include "mw_quest.h"
+#include "mw_portal.h"
 
 int  mw_app_init(void);
 void mw_app_frame(const mw_input *in, fx dt, u32 tick);
@@ -119,4 +120,13 @@ int mw_app_town_focus(int index);
 /* 0 = puerta, 1 = llave, 2 = trampa, 3 = jefe, 4 = escalera. */
 int mw_app_dungeon_focus(int what);
 
+/*
+ * Mapa personalizado en la escena 1 (editor). El mundo de portales se copia;
+ * 'render' dibuja el mapa completo (sectores y objetos) cada frame y 'user'
+ * debe seguir vivo mientras dure la aplicacion. (x,y,z,yaw) = inicio.
+ */
+typedef void (*mw_app_map_render_fn)(const mw_camera *cam, const void *user);
+void mw_app_set_custom_map(const mw_portal_world *pw,
+                           mw_app_map_render_fn render, const void *user,
+                           fx x, fx y, fx z, s32 yaw);
 #endif /* MW_APP_H */

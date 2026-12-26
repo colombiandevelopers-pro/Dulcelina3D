@@ -1,0 +1,9 @@
+MWMAP 1
+name Demo portales (escena 1)
+ambient 15
+sector -10.0 0.0 -6.0 0.0 5.0 6.0 floor ceil wall_a wall_a wall_a wall_a
+sector 0.0 0.0 -6.0 10.0 5.0 6.0 floor ceil wall_b wall_b wall_b wall_b
+sector 0.0 0.0 6.0 10.0 5.0 18.0 floor ceil wall_a wall_a wall_a wall_a
+portal 0 1 1 0 -2.0 2.0 0.0 3.5
+portal 1 3 2 2 3.0 7.0 0.0 3.5
+ent start -5.0 0.0 0.0 1024 0

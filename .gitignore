@@ -10,6 +10,9 @@ build/
 *.SAV
 *.sav
 
+# Mapas temporales del editor (Probar sin guardar, autotests)
+maps/__*__.mwmap
+
 # Capturas temporales
 docs/img/*.tmp
 

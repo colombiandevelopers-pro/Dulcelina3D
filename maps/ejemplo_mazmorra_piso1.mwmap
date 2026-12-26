@@ -1,0 +1,51 @@
+MWMAP 1
+name Mazmorra piso 1
+ambient 15
+sector 2.0 0.0 2.0 14.0 4.5 14.0 floor ceil wall_b wall_b wall_b wall_b
+sector 18.0 0.0 2.0 30.0 4.5 14.0 floor ceil wall_a wall_a wall_a wall_a
+sector 34.0 0.0 2.0 46.0 4.5 14.0 floor ceil wall_b wall_b wall_b wall_b
+sector 18.0 0.0 18.0 30.0 4.5 30.0 floor ceil wall_b wall_b wall_b wall_b
+sector 34.0 0.0 18.0 46.0 4.5 30.0 floor ceil wall_a wall_a wall_a wall_a
+sector 18.0 0.0 34.0 30.0 4.5 46.0 floor ceil wall_a wall_a wall_a wall_a
+sector 22.5 0.0 14.0 25.5 3.2 18.0 floor ceil wall_a wall_a wall_a wall_a
+sector 22.5 0.0 30.0 25.5 3.2 34.0 floor ceil wall_a wall_a wall_a wall_a
+sector 30.0 0.0 6.5 34.0 3.2 9.5 floor ceil wall_b wall_b wall_b wall_b
+sector 30.0 0.0 22.5 34.0 3.2 25.5 floor ceil wall_b wall_b wall_b wall_b
+sector 14.0 0.0 6.5 18.0 3.2 9.5 floor ceil wall_b wall_b wall_b wall_b
+portal 1 3 6 2 22.5 25.5 0.0 3.0
+portal 6 3 3 2 22.5 25.5 0.0 3.0
+portal 3 3 7 2 22.5 25.5 0.0 3.0
+portal 7 3 5 2 22.5 25.5 0.0 3.0
+portal 1 1 8 0 6.5 9.5 0.0 3.0
+portal 8 1 2 0 6.5 9.5 0.0 3.0
+portal 3 1 9 0 22.5 25.5 0.0 3.0
+portal 9 1 4 0 22.5 25.5 0.0 3.0
+portal 0 1 10 0 6.5 9.5 0.0 3.0
+portal 10 1 1 0 6.5 9.5 0.0 3.0
+ent start 24.0 0.0 24.0 0 0
+ent exit 24.0 0.0 18.89999 0 0
+ent chest 8.0 0.0 8.0 0 0
+ent chest 24.0 0.0 8.0 0 0
+ent chest 40.0 0.0 8.0 0 0
+ent chest 40.0 0.0 24.0 0 0
+ent chest 24.0 0.0 40.0 0 0
+ent enemy 5.5 0.0 5.5 0 1
+ent enemy 26.5 0.0 5.5 0 2
+ent enemy 37.5 0.0 10.5 0 1
+ent enemy 42.5 0.0 21.5 0 3
+ent enemy 26.5 0.0 42.5 0 3
+ent door 14.89999 0.0 8.0 0 0
+ent trap 4.8 0.0 4.8 0 0
+ent trap 27.2 0.0 4.8 0 0
+ent trap 36.8 0.0 11.2 0 0
+ent trap 43.2 0.0 20.8 0 0
+ent trap 27.2 0.0 43.2 0 0
+ent key 20.5 0.0 8.0 0 0
+ent boss 8.0 0.0 8.0 0 0
+ent stair 20.5 0.0 8.0 0 0
+ent light 8.0 2.5 8.0 0 9
+ent light 24.0 2.5 8.0 0 9
+ent light 40.0 2.5 8.0 0 9
+ent light 24.0 2.5 24.0 0 9
+ent light 40.0 2.5 24.0 0 9
+ent light 24.0 2.5 40.0 0 9

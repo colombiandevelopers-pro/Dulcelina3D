@@ -133,6 +133,16 @@ void mw_camera_set_basis(mw_camera *cam, mw_vec3 pos, mw_vec3 fwd, mw_vec3 up);
 /* Prepara el frame: fija camara, limpia framebuffer/z-buffer y pinta cielo. */
 void mw_render_begin(const mw_camera *cam);
 
+/* Transparentes diferidos (solo rasterizador software). Con defer activo,
+ * los triangulos de texturas transparentes (agua) se guardan y se dibujan en
+ * mw_render_end(), despues de la geometria opaca, como hace OpenGL. Sin
+ * mw_render_end() el frame siguiente los descarta. Desactivado por defecto:
+ * mw_app lo activa; las llamadas directas (tests, editor) no cambian. */
+void mw_render_set_defer(int on);
+void mw_render_end(void);
+/* Triangulos que no cupieron en la cola (se dibujaron en el acto). */
+u32  mw_render_defer_overflow(void);
+
 /* Region de recorte actual (por defecto, pantalla completa). */
 void mw_render_set_region(const mw_region *r);
 const mw_region *mw_render_get_region(void);

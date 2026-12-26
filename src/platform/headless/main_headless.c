@@ -1541,6 +1541,90 @@ static int streamtest(void)
                (unsigned)used, (unsigned)MW_SAVE_COMPACT_MAX);
     }
 
+    /* Compara solo el contenido util: la cola de props[]/items[]... de un
+     * slot reutilizado conserva datos del chunk anterior y la estructura
+     * tiene relleno final, asi que memcmp del struct no sirve. */
+#define CHUNK_EQ(a, b) ((a) && (b) && \
+    memcmp((a)->cells, (b)->cells, sizeof((a)->cells)) == 0 && \
+    (a)->prop_count == (b)->prop_count && \
+    (a)->item_count == (b)->item_count && \
+    (a)->npc_count == (b)->npc_count && \
+    (a)->enemy_count == (b)->enemy_count && (a)->flags == (b)->flags && \
+    memcmp((a)->props, (b)->props, (a)->prop_count * sizeof((a)->props[0])) == 0 && \
+    memcmp((a)->items, (b)->items, (a)->item_count * sizeof((a)->items[0])) == 0 && \
+    memcmp((a)->npcs, (b)->npcs, (a)->npc_count * sizeof((a)->npcs[0])) == 0 && \
+    memcmp((a)->enemies, (b)->enemies, \
+           (a)->enemy_count * sizeof((a)->enemies[0])) == 0)
+
+    /* Invariancia al rebase: un chunk global debe generarse identico sea
+     * cual sea el origen local desde el que se carga, tambien muy lejos
+     * (~2^35 chunks, cerca del limite del formato de guardado). */
+    {
+        const s64 gx = ((s64)1 << 35) + 3;
+        const s64 gz = -((s64)1 << 34) - 5;
+        const fx cu = FX(MW_STREAM_CHUNK_UNITS);
+        const mw_stream_chunk *ca, *cb;
+        int k, same_h = 1;
+
+        mw_stream_init(&world, 777u);
+        mw_stream_init(&world2, 777u);
+        mw_stream_rebase(&world, gx, gz);          /* G en local (0,0)  */
+        mw_stream_rebase(&world2, gx - 1, gz + 1); /* G en local (1,-1) */
+        for (k = 0; k < 32; ++k) {
+            mw_stream_update(&world, FX(32), FX(32));
+            mw_stream_update(&world2, cu + FX(32), -cu + FX(32));
+        }
+        ca = mw_stream_chunk_at(&world, gx, gz);
+        cb = mw_stream_chunk_at(&world2, gx, gz);
+        CHECK(ca && cb, "chunk lejano cargado desde dos origenes");
+        CHECK(CHUNK_EQ(ca, cb), "chunk lejano identico con otro origen");
+        for (k = 0; k < 16; ++k) {
+            fx px = FX(1) + (fx)k * FX(3.7);
+            fx pz = FX(2) + (fx)k * FX(2.9);
+            if (mw_stream_height_at(&world, px, pz) !=
+                mw_stream_height_at(&world2, px + cu, pz - cu))
+                same_h = 0;
+        }
+        CHECK(same_h, "altura lejana identica con otro origen");
+    }
+
+    /* Viaje con rebase por frontera (como mw_app) frente a salto directo:
+     * la cache LRU, los registros y el origen no deben alterar el mundo. */
+    {
+        const fx cu = FX(MW_STREAM_CHUNK_UNITS);
+        fx px = FX(32);
+        const mw_stream_chunk *ca, *cb;
+        int k;
+
+        mw_stream_init(&world, 4242u);
+        for (k = 0; k < 10 * 64; ++k) {
+            px += FX(1);
+            if (px >= cu) {   /* cruzo frontera: rebase de un chunk */
+                px -= cu;
+                mw_stream_rebase(&world, mw_stream_base_cx(&world) + 1,
+                                 mw_stream_base_cz(&world));
+            }
+            mw_stream_update(&world, px, FX(32));
+        }
+        for (k = 0; k < 32; ++k)
+            mw_stream_update(&world, px, FX(32));
+
+        mw_stream_init(&world2, 4242u);
+        mw_stream_rebase(&world2, 10, 0);
+        for (k = 0; k < 32; ++k)
+            mw_stream_update(&world2, px, FX(32));
+
+        CHECK(mw_stream_base_cx(&world) == 10, "10 rebases al viajar");
+        ca = mw_stream_chunk_at(&world, 10, 0);
+        cb = mw_stream_chunk_at(&world2, 10, 0);
+        CHECK(CHUNK_EQ(ca, cb), "viaje con rebases == salto directo");
+        CHECK(mw_stream_height_at(&world, px, FX(20)) ==
+              mw_stream_height_at(&world2, px, FX(20)),
+              "altura tras viaje == salto directo");
+        printf("  rebase: chunk 2^35 y viaje de 10 chunks deterministas\n");
+    }
+#undef CHUNK_EQ
+
     remove(path);
     printf("[streamtest] %s (%d fallos)\n", g_fails ? "FALLO" : "OK",
            g_fails);
@@ -2424,7 +2508,7 @@ int main(int argc, char **argv)
                    "spans=%llu,shaded=%llu,ztested=%llu,zreject=%llu,"
                    "texels=%llu,written=%llu,"
                    "mip0=%llu,mip1=%llu,mip2=%llu,mip3=%llu,"
-                   "overdraw_x100=%llu,hash=%08lx\n",
+                   "overdraw_x100=%llu,hash=%08lx,defer_ovf=%lu\n",
                    scene,
                    (unsigned long long)pr.frames,
                    (unsigned long long)us_frame,
@@ -2443,7 +2527,8 @@ int main(int argc, char **argv)
                    (unsigned long long)pr.mip_samples[2],
                    (unsigned long long)pr.mip_samples[3],
                    (unsigned long long)overdraw,
-                   (unsigned long)fb_hash());
+                   (unsigned long)fb_hash(),
+                   (unsigned long)mw_render_defer_overflow());
         }
 
         printf("scene=%d tris=%lu portals=%lu fb=%dx%d\n",

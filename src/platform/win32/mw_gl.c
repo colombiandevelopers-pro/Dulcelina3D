@@ -1259,9 +1259,10 @@ static GLint g_h_idx, g_h_pal, g_h_trans;
 static GLuint g_water_prog, g_water_vao, g_water_vbo;
 static GLint g_w_mvp, g_w_view, g_w_tex, g_w_time, g_w_deep, g_w_shallow,
              g_w_under, g_w_fog_on, g_w_fog_start, g_w_fog_end, g_w_fog_color,
-             g_w_sky, g_w_sun, g_w_campos;
+             g_w_sky, g_w_sun, g_w_campos, g_w_invtex;
 #define MW_GL_WATER_VERTS 12288
-static float g_water_data[MW_GL_WATER_VERTS * 6];
+#define MW_GL_WATER_STRIDE 7   /* pos(3) uv(2) fog(1) shade(1) */
+static float g_water_data[MW_GL_WATER_VERTS * MW_GL_WATER_STRIDE];
 
 #define MW_GL_INST_CACHE 48
 typedef struct {
@@ -1705,19 +1706,23 @@ static int water_shader_init(void)
         "uniform mat4 uMVP;\n"
         "uniform mat4 uView;\n"
         "uniform float uTime;\n"
+        "uniform float uUnder;\n"
         "layout(location=0) in vec3 aPos;\n"
         "layout(location=1) in vec2 aUV;\n"
         "layout(location=2) in float aFog;\n"
+        "layout(location=3) in float aShade;\n"
         "out vec2 vUV;\n"
         "out vec3 vWorld;\n"
         "out float vDepth;\n"
         "out float vFog;\n"
+        "out float vShade;\n"
         "void main() {\n"
         "  vUV = aUV;\n"
         "  vFog = aFog;\n"
+        "  vShade = aShade;\n"
         "  vec3 wp = aPos;\n"
-        "  wp.y += sin(wp.x * 0.9 + uTime * 1.6) * 0.06\n"
-        "        + cos(wp.z * 1.1 + uTime * 1.3) * 0.06;\n"
+        "  wp.y += (sin(wp.x * 0.9 + uTime * 1.6) * 0.06\n"
+        "         + cos(wp.z * 1.1 + uTime * 1.3) * 0.06) * step(0.5, uUnder);\n"
         "  vWorld = wp;\n"
         "  vec4 wv = vec4(wp, 1.0);\n"
         "  vDepth = -(uView * wv).z;\n"
@@ -1737,12 +1742,24 @@ static int water_shader_init(void)
         "uniform float uFogStart;\n"
         "uniform float uFogEnd;\n"
         "uniform vec4 uFogColor;\n"
+        "uniform vec3 uInvTex;\n"
         "in vec2 vUV;\n"
         "in vec3 vWorld;\n"
         "in float vDepth;\n"
         "in float vFog;\n"
+        "in float vShade;\n"
         "out vec4 fragColor;\n"
         "void main() {\n"
+        /* Sobre la superficie: mismo resultado que el rasterizador software
+         * (textura de paleta x shade, mezcla 50 % como su tramado Bayer
+         * drow < 32, niebla por vertice). Paridad SW/GL: scripts/parity.ps1 */
+        "  if (uUnder < 0.5) {\n"
+        "    vec3 base = texture(uTex, vUV * uInvTex.xy).rgb * vShade;\n"
+        "    if (uFogOn > 0.5)\n"
+        "      base = mix(base, uFogColor.rgb, vFog);\n"
+        "    fragColor = vec4(base, 0.5);\n"
+        "    return;\n"
+        "  }\n"
         "  vec2 uv1 = vUV * (1.0 / 64.0) + vec2(uTime * 0.015, uTime * 0.010);\n"
         "  vec2 uv2 = vUV * (1.0 / 32.0) - vec2(uTime * 0.011, uTime * 0.017);\n"
         "  float w1 = texture(uTex, uv1).r;\n"
@@ -1801,6 +1818,7 @@ static int water_shader_init(void)
     g_w_sky = p_glGetUniformLocation(p, "uSky");
     g_w_sun = p_glGetUniformLocation(p, "uSun");
     g_w_campos = p_glGetUniformLocation(p, "uCamPos");
+    g_w_invtex = p_glGetUniformLocation(p, "uInvTex");
     p_glGenVertexArrays(1, &g_water_vao);
     p_glGenBuffers(1, &g_water_vbo);
     return 1;
@@ -1819,13 +1837,15 @@ static void water_add_tri(const mw_vertex *a, const mw_vertex *b,
             return;
     }
     for (i = 0; i < 3; ++i) {
-        float *d = &g_water_data[g_water_count * 6];
+        float *d = &g_water_data[g_water_count * MW_GL_WATER_STRIDE];
+        float s = (v[i]->shade > 15 ? 15.0f : (float)v[i]->shade) / 15.0f;
         d[0] = fxf(v[i]->x);
         d[1] = fxf(v[i]->y);
         d[2] = fxf(v[i]->z);
         d[3] = fxf(v[i]->u);
         d[4] = fxf(v[i]->v);
         d[5] = (float)(v[i]->fog > 15 ? 15u : v[i]->fog) / 15.0f;
+        d[6] = 0.08f + 0.92f * s;   /* misma rampa que gl_backend_tri */
         ++g_water_count;
     }
 }
@@ -1883,24 +1903,42 @@ static void water_flush(void)
     bind_tex_cached(upload_texture(MW_TEX_WATER));
     p_glBindVertexArray(g_water_vao);
     p_glBindBuffer(GL_ARRAY_BUFFER, g_water_vbo);
+    {
+        const mw_texture *wt = &mw_textures[MW_TEX_WATER];
+        float inv[3];
+        inv[0] = wt->w > 0 ? 1.0f / (float)wt->w : 1.0f;
+        inv[1] = wt->h > 0 ? 1.0f / (float)wt->h : 1.0f;
+        inv[2] = 0.0f;
+        p_glUniform3fv(g_w_invtex, 1, inv);
+    }
     p_glBufferData(GL_ARRAY_BUFFER,
-                   (GLsizeiptr)g_water_count * 6 * sizeof(float),
+                   (GLsizeiptr)g_water_count * MW_GL_WATER_STRIDE *
+                       sizeof(float),
                    MW_NULL, GL_STREAM_DRAW);
     p_glBufferData(GL_ARRAY_BUFFER,
-                   (GLsizeiptr)g_water_count * 6 * sizeof(float),
+                   (GLsizeiptr)g_water_count * MW_GL_WATER_STRIDE *
+                       sizeof(float),
                    g_water_data, GL_STREAM_DRAW);
     p_glEnableVertexAttribArray(0);
-    p_glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float),
+    p_glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE,
+                            MW_GL_WATER_STRIDE * sizeof(float),
                             (const void *)0);
     p_glVertexAttribDivisor(0, 0);
     p_glEnableVertexAttribArray(1);
-    p_glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float),
+    p_glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE,
+                            MW_GL_WATER_STRIDE * sizeof(float),
                             (const void *)(3 * sizeof(float)));
     p_glVertexAttribDivisor(1, 0);
     p_glEnableVertexAttribArray(2);
-    p_glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, 6 * sizeof(float),
+    p_glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE,
+                            MW_GL_WATER_STRIDE * sizeof(float),
                             (const void *)(5 * sizeof(float)));
     p_glVertexAttribDivisor(2, 0);
+    p_glEnableVertexAttribArray(3);
+    p_glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE,
+                            MW_GL_WATER_STRIDE * sizeof(float),
+                            (const void *)(6 * sizeof(float)));
+    p_glVertexAttribDivisor(3, 0);
     glDisable(GL_CULL_FACE);
     if (g_scissor_on) {
         glDisable(GL_SCISSOR_TEST);

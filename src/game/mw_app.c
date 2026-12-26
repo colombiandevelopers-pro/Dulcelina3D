@@ -183,6 +183,12 @@ static MW_EWRAM_BSS mw_app app;
 
 /* Overrides opcionales de proyecto (--seed / --yaw / --pitch). 0 = defecto. */
 static u32 g_seed_override;
+/* Mapa personalizado para la escena 1 (editor: --map archivo.mwmap). */
+static int g_map_custom;
+static mw_app_map_render_fn g_map_render;
+static const void *g_map_user;
+static fx g_map_x, g_map_y, g_map_z;
+static s32 g_map_yaw;
 
 #if MW_ENABLE_SCENE_STREAM
 static mw_dungeon *dun(void)
@@ -2814,10 +2820,10 @@ void mw_app_frame(const mw_input *in, fx dt, u32 tick)
     if (action_pressed(in, MW_ACT_TOGGLE_SCENE)) {
         app.scene = (app.scene + 1) % MW_SCENE_COUNT;
         if (app.scene == 1) {
-            app.fly_x = FX(-5);
-            app.fly_y = FX(1.7);
-            app.fly_z = 0;
-            app.cam.yaw = 1024;     /* mirar +X, hacia el portal */
+            app.fly_x = g_map_custom ? g_map_x : FX(-5);
+            app.fly_y = g_map_custom ? g_map_y : FX(1.7);
+            app.fly_z = g_map_custom ? g_map_z : 0;
+            app.cam.yaw = g_map_custom ? g_map_yaw : 1024;     /* mirar +X, hacia el portal */
             app.cam.pitch = 0;
         } else if (app.scene == 2) {
             ensure_planet();
@@ -3052,7 +3058,7 @@ void mw_app_frame(const mw_input *in, fx dt, u32 tick)
     } else {
         app.cam.custom = 0;
         app.cam.space = 0;
-        update_fly(in, dt, app.scene == 1);
+        update_fly(in, dt, app.scene == 1 && !g_map_custom);
         app.cam.x = app.fly_x;
         app.cam.y = app.fly_y;
         app.cam.z = app.fly_z;
@@ -3108,6 +3114,26 @@ void mw_app_set_seed(u32 seed)
 }
 
 /* Orientacion inicial de camara (proyectos del editor: yaw/pitch). */
+void mw_app_set_custom_map(const mw_portal_world *pw,
+                           mw_app_map_render_fn render, const void *user,
+                           fx x, fx y, fx z, s32 yaw)
+{
+    app.portals = *pw;
+    g_map_custom = 1;
+    g_map_render = render;
+    g_map_user = user;
+    g_map_x = x;
+    g_map_y = y;
+    g_map_z = z;
+    g_map_yaw = yaw;
+    if (app.scene == 1) {
+        app.fly_x = x;
+        app.fly_y = y;
+        app.fly_z = z;
+        app.cam.yaw = yaw;
+        app.cam.pitch = 0;
+    }
+}
 void mw_app_set_view(s32 yaw, s32 pitch)
 {
     if (pitch < -2048) pitch = -2048;
@@ -3136,6 +3162,7 @@ void mw_app_render(void)
     mw_render_set_light(g_light_override >= 0 ? g_light_override
                                              : daylight_level(app.tick));
     mw_render_set_env(app.scene, mw_app_underwater(), app.tick);
+    mw_render_set_defer(1);
     mw_render_begin(&app.cam);
 
     if (g_torch > 0) {
@@ -3152,7 +3179,10 @@ void mw_app_render(void)
         mw_terrain_render(&app.world, &app.cam, app.tick);
         mw_entity_render(&app.ents, &app.cam, FX(46));
     } else if (app.scene == 1) {
-        mw_portal_world_render(&app.portals, &app.cam);
+        if (g_map_custom && g_map_render)
+            g_map_render(&app.cam, g_map_user);
+        else
+            mw_portal_world_render(&app.portals, &app.cam);
     } else if (app.scene == 3) {
         model_render();
     } else if (app.scene == 4) {
@@ -3216,6 +3246,9 @@ void mw_app_render(void)
 
     if (app.scene != 2 && !app.inside && !app.inside_dungeon)
         mw_weather_render(&app.weather, &app.cam);
+
+    /* Agua diferida del rasterizador software (mismo orden que OpenGL). */
+    mw_render_end();
 
     if (mw_app_underwater() && !mw_render_hardware()) {
         int i;
@@ -3582,10 +3615,10 @@ void mw_app_set_scene(int scene)
     app.freecam = 0;
 
     if (app.scene == 1) {
-        app.fly_x = FX(-5);
-        app.fly_y = FX(1.7);
-        app.fly_z = 0;
-        app.cam.yaw = 1024;
+        app.fly_x = g_map_custom ? g_map_x : FX(-5);
+        app.fly_y = g_map_custom ? g_map_y : FX(1.7);
+        app.fly_z = g_map_custom ? g_map_z : 0;
+        app.cam.yaw = g_map_custom ? g_map_yaw : 1024;
         app.cam.pitch = 0;
     } else if (app.scene == 2) {
         ensure_planet();

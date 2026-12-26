@@ -33,6 +33,7 @@
 #endif
 #include "mw_audio.h"
 #include "mw_pack.h"
+#include "mw_map.h"
 
 #define WIN_W (MW_SCREEN_W * MW_WIN_SCALE)
 #define WIN_H (MW_SCREEN_H * MW_WIN_SCALE)
@@ -125,6 +126,13 @@ static int map_vk(WPARAM vk)
     case 'N': return MW_KEY_N;
     default: return -1;
     }
+}
+
+static mw_map g_map;
+
+static void map_render_cb(const mw_camera *cam, const void *user)
+{
+    mw_map_render((const mw_map *)user, cam, 0);
 }
 
 /* Busca "--nombre valor" o "--nombre=valor" en la linea de comandos. */
@@ -311,6 +319,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
     char shot_path[260];
     int shot_frames;
     int frame_no = 0;
+    /* --fixedstep: dt = 1/60 s y tick = frame*16 ms, igual que headless.
+     * Hace reproducibles las capturas (pruebas de paridad SW/GL). */
+    int fixed_step = strstr(cmdline, "--fixedstep") != MW_NULL;
 
     (void)prev;
 
@@ -345,6 +356,36 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
     /* Escena: --scene N (el ejecutable del planeta compila con 2 y el de
      * modelos con 3). */
     scene = arg_int(cmdline, "scene", MW_DEFAULT_SCENE);
+    /* Mapa del editor: --map archivo.mwmap (o "ruta con espacios"). */
+    {
+        const char *mp = arg_value(cmdline, "map");
+        if (mp && *mp) {
+            char path[MAX_PATH];
+            char err[160];
+            size_t k = 0;
+            char stop = ' ';
+            if (*mp == '"') { stop = '"'; ++mp; }
+            while (mp[k] && mp[k] != stop && k + 1 < sizeof(path)) {
+                path[k] = mp[k];
+                ++k;
+            }
+            path[k] = '\0';
+            if (mw_map_load_file(&g_map, path, err, sizeof(err))) {
+                fx sx, sy, sz;
+                s32 syaw;
+                mw_map_start(&g_map, &sx, &sy, &sz, &syaw);
+                mw_app_set_custom_map(&g_map.pw, map_render_cb, &g_map,
+                                      sx, sy, sz, syaw);
+                mw_app_set_light_override(g_map.ambient);
+                scene = 1;
+            } else {
+                char msg[MAX_PATH + 200];
+                snprintf(msg, sizeof(msg), "No pude cargar el mapa:\n%s\n\n%s",
+                         path, err);
+                MessageBoxA(NULL, msg, "MOTOR3D", MB_OK | MB_ICONERROR);
+            }
+        }
+    }
     mw_app_set_scene(scene);
     if (scene == 5) {
         if (strstr(cmdline, "--dungeon"))
@@ -565,8 +606,13 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
         }
         last = now;
 
-        dt = (fx)((us << 16) / 1000000);
-        tick += (u32)(us / 1000);
+        if (fixed_step) {
+            dt = FX_ONE / 60;
+            tick = (u32)frame_no * 16u;
+        } else {
+            dt = (fx)((us << 16) / 1000000);
+            tick += (u32)(us / 1000);
+        }
 
         mw_input_update_mouse(&in, g_keys, g_mouse_x, g_mouse_y,
                               g_mouse_buttons);

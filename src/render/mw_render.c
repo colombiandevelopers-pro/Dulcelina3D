@@ -66,6 +66,7 @@ static point_light g_lights[MW_MAX_LIGHTS];
 static int g_light_count;
 
 static fx project_axis(fx coord, fx z, fx focal);
+static void defer_reset(void);
 
 u32 mw_render_caps(void)
 {
@@ -505,6 +506,7 @@ void mw_render_begin(const mw_camera *cam)
     memset(mw_zbuf, 0, sizeof(mw_zbuf));
 #endif
     mw_region_screen(&g_region);
+    defer_reset();   /* un frame sin mw_render_end() no arrastra agua */
 
     mw_stats.triangles = 0;
     mw_stats.portals = 0;
@@ -1578,6 +1580,131 @@ static void emit_view_poly(view_vert *poly, int n, int texture)
 }
 
 /* ------------------------------------------------------------------------- */
+/* Cola de transparentes (agua) del rasterizador software                    */
+/* ------------------------------------------------------------------------- */
+/*
+ * El agua se mezcla por tramado y no escribe z. Si se rasteriza en el orden
+ * de emision, el terreno que se dibuja despues y queda DETRAS del agua pasa
+ * el z-test y la tapa (la isla perdia casi todo su rio). Con la cola activa
+ * (mw_render_set_defer) los triangulos transparentes se guardan en espacio
+ * de mundo con su region de portal y se rasterizan en mw_render_end(), tras
+ * la geometria opaca: el mismo orden que usa el backend OpenGL.
+ * Memoria fija; si la cola se llena, el triangulo se dibuja en el acto
+ * (comportamiento anterior).
+ */
+#if MW_PLATFORM_LOW_MEM
+#  define MW_DEFER_TRIS    256
+#  define MW_DEFER_REGIONS 4
+#elif MW_PLATFORM_MID_MEM
+#  define MW_DEFER_TRIS    768
+#  define MW_DEFER_REGIONS 8
+#else
+#  define MW_DEFER_TRIS    2048
+#  define MW_DEFER_REGIONS 16
+#endif
+
+typedef struct {
+    mw_vertex v[3];
+    u16 tex;
+    u8  region;
+    u8  pad;
+} defer_tri;
+
+static defer_tri g_defer[MW_DEFER_TRIS];
+static mw_region g_defer_regions[MW_DEFER_REGIONS];
+static int g_defer_count;
+static int g_defer_region_count;
+static int g_defer_on;
+static int g_defer_flushing;
+static u32 g_defer_overflow;
+
+static int region_equal(const mw_region *a, const mw_region *b)
+{
+    int i;
+
+    if (a->n != b->n || a->fullscreen != b->fullscreen ||
+        a->minx != b->minx || a->miny != b->miny ||
+        a->maxx != b->maxx || a->maxy != b->maxy)
+        return 0;
+    for (i = 0; i < a->n && i < MW_REGION_MAX; ++i)
+        if (a->x[i] != b->x[i] || a->y[i] != b->y[i])
+            return 0;
+    return 1;
+}
+
+static int defer_push(const mw_vertex *a, const mw_vertex *b,
+                      const mw_vertex *c, int texture)
+{
+    defer_tri *t;
+    int r = g_defer_region_count - 1;
+
+    if (g_defer_count >= MW_DEFER_TRIS) {
+        g_defer_overflow++;
+        return 0;
+    }
+    if (r < 0 || !region_equal(&g_defer_regions[r], &g_region)) {
+        if (g_defer_region_count >= MW_DEFER_REGIONS) {
+            g_defer_overflow++;
+            return 0;
+        }
+        r = g_defer_region_count++;
+        g_defer_regions[r] = g_region;
+    }
+    t = &g_defer[g_defer_count++];
+    t->v[0] = *a;
+    t->v[1] = *b;
+    t->v[2] = *c;
+    t->tex = (u16)texture;
+    t->region = (u8)r;
+    return 1;
+}
+
+static void defer_reset(void)
+{
+    g_defer_count = 0;
+    g_defer_region_count = 0;
+}
+
+void mw_render_set_defer(int on)
+{
+    g_defer_on = on ? 1 : 0;
+    if (!g_defer_on)
+        defer_reset();
+}
+
+u32 mw_render_defer_overflow(void)
+{
+    return g_defer_overflow;
+}
+
+void mw_render_end(void)
+{
+    mw_region saved;
+    int i;
+
+    if (g_backend || g_defer_count == 0) {
+        defer_reset();
+        return;
+    }
+    saved = g_region;
+    g_defer_flushing = 1;
+    for (i = 0; i < g_defer_count; ++i) {
+        const defer_tri *t = &g_defer[i];
+        g_region = g_defer_regions[t->region];
+        mw_render_tri(&t->v[0], &t->v[1], &t->v[2], t->tex);
+    }
+    g_defer_flushing = 0;
+    g_region = saved;
+    defer_reset();
+}
+
+static int defer_wanted(int texture)
+{
+    return g_defer_on && !g_defer_flushing && !g_backend &&
+           mw_textures[texture].transparent;
+}
+
+/* ------------------------------------------------------------------------- */
 /* API publica de dibujo                                                     */
 /* ------------------------------------------------------------------------- */
 void mw_render_tri(const mw_vertex *a, const mw_vertex *b,
@@ -1589,6 +1716,9 @@ void mw_render_tri(const mw_vertex *a, const mw_vertex *b,
 
     if (texture < 0 || texture >= MW_MAX_TEXTURES ||
         mw_textures[texture].pixels == MW_NULL)
+        return;
+
+    if (defer_wanted(texture) && defer_push(a, b, c, texture))
         return;
 
     if (g_backend) {
@@ -1648,7 +1778,9 @@ void mw_render_quad(const mw_vertex *a, const mw_vertex *b,
         mw_textures[texture].pixels == MW_NULL)
         return;
 
-    if (g_backend) {
+    /* Hardware, o transparente diferido: dos triangulos (mw_render_tri
+     * encola, o dibuja en el acto si la cola esta llena). */
+    if (g_backend || defer_wanted(texture)) {
         mw_render_tri(a, b, c, texture);
         mw_render_tri(a, c, d, texture);
         return;

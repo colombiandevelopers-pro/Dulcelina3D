@@ -144,6 +144,9 @@ typedef struct {
     s64 cx, cz;
     u32 stamp;           /* LRU */
     u8  valid;
+    u8  pad0;
+    s16 rec;             /* indice cacheado en records[] o -1; se valida
+                          * con cx/cz antes de usarlo (puede quedar viejo) */
     mw_stream_chunk chunk;
 } mw_stream_slot;
 

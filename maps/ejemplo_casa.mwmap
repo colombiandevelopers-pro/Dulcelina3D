@@ -1,0 +1,8 @@
+MWMAP 1
+name Casa
+ambient 15
+sector -8.0 0.0 -6.0 8.0 4.5 6.0 floor ceil wall_a wall_a wall_b wall_b
+ent start 0.0 0.0 3.7 2048 0
+ent exit 0.0 0.0 5.2 0 0
+ent merchant 0.0 0.0 -2.5 0 0
+ent light 0.0 2.5 0.0 0 12

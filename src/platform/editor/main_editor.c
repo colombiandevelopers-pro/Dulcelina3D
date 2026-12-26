@@ -49,6 +49,8 @@
 #include "mw_town.h"
 #include "mw_model.h"
 #include "mw_arena.h"
+#include "mw_map.h"
+#include "ed_mapwin.h"
 
 #define ED_MAX_PROJECTS 64
 #define ED_NAME_MAX     64
@@ -80,7 +82,8 @@ enum {
     ID_EXPORT,
     ID_RESETCAM,
     ID_STATUS,
-    ID_HELP
+    ID_HELP,
+    ID_MAPS
 };
 
 typedef struct {
@@ -1189,6 +1192,7 @@ static LRESULT CALLBACK ed_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case ID_RENDER:   ed_do_render(); break;
         case ID_EXPORT:   ed_do_export(); break;
         case ID_RESETCAM: ed_do_reset_cam(); break;
+        case ID_MAPS:     edm_open(NULL); break;
         default:
             if (LOWORD(wp) >= ID_NAME && LOWORD(wp) <= ID_PITCH &&
                 HIWORD(wp) == EN_CHANGE) {
@@ -1322,16 +1326,16 @@ static LRESULT CALLBACK ed_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_DESTROY:
         KillTimer(hwnd, ED_TIMER_PREVIEW);
-        PostQuitMessage(0);
+        g_win = NULL;
+        edm_window_closed();
         return 0;
     }
     return DefWindowProcA(hwnd, msg, wp, lp);
 }
 
-static int ed_gui(void)
+static int ed_gui_create(void)
 {
     WNDCLASSA wc;
-    MSG msg;
     int i;
     HFONT font;
     static const struct { int id; const char *text; int x, y, w, h; } items[] = {
@@ -1343,9 +1347,14 @@ static int ed_gui(void)
         { ID_EXPORT, "EXPORTAR", 879, 427, 106, 25 },
         { ID_PREVIEW, "VISTA PREVIA", 665, 457, 101, 25 },
         { ID_REFRESH, "REFRESCAR", 772, 457, 101, 25 },
-        { ID_RESETCAM, "CENTRAR CAMARA", 825, 361, 160, 24 }
+        { ID_RESETCAM, "CENTRAR CAMARA", 825, 361, 160, 24 },
+        { ID_MAPS, "EDITOR DE MAPAS", 879, 457, 106, 25 }
     };
 
+    if (g_win) {
+        SetForegroundWindow(g_win);
+        return 0;
+    }
     SetProcessDPIAware();      /* ventana de 1010 px reales en pantallas HiDPI */
     CreateDirectoryA("projects", NULL);
 
@@ -1356,6 +1365,7 @@ static int ed_gui(void)
     wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
     wc.lpszClassName = "MW3D_EDITOR";
     RegisterClassA(&wc);
+    g_dragging = 0;
 
     g_win = CreateWindowExA(0, "MW3D_EDITOR",
                            "MOTOR3D - Editor de mapas y proyectos",
@@ -1365,6 +1375,7 @@ static int ed_gui(void)
                            NULL, NULL, wc.hInstance, NULL);
     if (!g_win)
         return 1;
+    edm_window_opened();
 
     g_list = ed_mk("LISTBOX", "", WS_BORDER | WS_VSCROLL | LBS_NOTIFY,
                    665, 10, 320, 118, ID_LIST);
@@ -1444,11 +1455,6 @@ static int ed_gui(void)
         ed_fill_fields(&p);
     }
     ed_do_render();
-
-    while (GetMessageA(&msg, NULL, 0, 0) > 0) {
-        TranslateMessage(&msg);
-        DispatchMessageA(&msg);
-    }
     return 0;
 }
 
@@ -1695,6 +1701,8 @@ static int ed_selftest(void)
         DeleteFileA(ppm);
     }
 
+    fails += edm_selftest();
+
     printf("editor selftest: %s (%d fallos)\n", fails ? "FALLO" : "OK",
            fails);
     return fails ? 1 : 0;
@@ -1712,10 +1720,120 @@ static int ed_list(void)
     return 0;
 }
 
+/* ------------------------------------------------------------------------- */
+/* Enlace con el editor de mapas                                             */
+/* ------------------------------------------------------------------------- */
+static void ed_open_projects(void)
+{
+    ed_gui_create();
+}
+
+/*
+ * Convierte un proyecto de mazmorra o interior en mapa editable. Los demas
+ * tipos son terreno procedural (heightmap) y se editan como proyecto.
+ */
+static int ed_import_project(const char *path, mw_map *out, char *err,
+                             size_t cap)
+{
+    ed_project p;
+
+    if (!ed_project_read(&p, path)) {
+        snprintf(err, cap, "No pude leer el proyecto (formato o version "
+                 "invalidos):\n%s", path);
+        return 0;
+    }
+    if (p.type == 2) {
+        mw_map_import_dungeon(out, p.seed, p.variant & 1);
+        return 1;
+    }
+    if (p.type == 4) {
+        mw_map_import_interior(out, p.variant & 1);
+        return 1;
+    }
+    snprintf(err, cap, "El proyecto '%s' es de tipo '%s': es un terreno "
+             "procedural sin salas ni portales.\nSe edita en el Editor de "
+             "proyectos (semilla, clima, hora, camara).\n\nSolo las "
+             "mazmorras y los interiores se convierten en mapas.",
+             p.name, k_types[p.type].id);
+    return 0;
+}
+
+static void ed_setup_hooks(void)
+{
+    edm_hooks h;
+    h.root = g_root;
+    h.open_projects = ed_open_projects;
+    h.import_project = ed_import_project;
+    h.engine_init = ed_engine_init;
+    edm_set_hooks(&h);
+}
+
+static int ed_message_loop(void)
+{
+    MSG msg;
+
+    while (GetMessageA(&msg, NULL, 0, 0) > 0) {
+        if (edm_translate(&msg))
+            continue;
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
+    }
+    return 0;
+}
+
+static int ed_map_cli(int argc, char **argv)
+{
+    static mw_map m;
+    char err[200], msg[800];
+
+    if (argc > 2 && !strcmp(argv[1], "--map-validate")) {
+        int n;
+        if (!mw_map_load_file(&m, argv[2], err, sizeof(err))) {
+            printf("invalido: %s (%s)\n", argv[2], err);
+            return 1;
+        }
+        n = mw_map_validate(&m, msg, sizeof(msg));
+        printf("%s: '%s' %d salas, %d portales, %d objetos, luz %d\n", argv[2],
+               m.name, m.pw.sector_count, m.pw.portal_count, m.ent_count,
+               m.ambient);
+        if (n)
+            printf("%d problema(s):\n%s", n, msg);
+        else
+            printf("OK\n");
+        return n ? 1 : 0;
+    }
+    if (argc > 3 && !strcmp(argv[1], "--map-render")) {
+        int have = argc > 6;
+        return edm_render_file(argv[2], argv[3], have,
+                               have ? atof(argv[4]) : 0,
+                               have ? atof(argv[5]) : 0,
+                               have ? atoi(argv[6]) : 0,
+                               argc > 7 ? atoi(argv[7]) : 0);
+    }
+    if (!strcmp(argv[1], "--map-export-examples")) {
+        char dir[ED_PATH_MAX];
+        int n;
+        snprintf(dir, sizeof(dir), "%s", argc > 2 ? argv[2] : "maps");
+        n = edm_export_examples(dir);
+        printf("%d mapas de ejemplo escritos en %s\n", n, dir);
+        return n == 5 ? 0 : 1;
+    }
+    if (argc > 2 && !strcmp(argv[1], "--gui-test"))
+        return edm_gui_test(argv[2]);
+    return -1;
+}
 int main(int argc, char **argv)
 {
     ed_find_root();
+    ed_setup_hooks();
 
+    if (argc > 1 && !strncmp(argv[1], "--map-", 6)) {
+        int r = ed_map_cli(argc, argv);
+        if (r >= 0)
+            return r;
+    }
+    if (argc > 2 && !strcmp(argv[1], "--gui-test"))
+        return edm_gui_test(argv[2]);
     if (argc > 1 && !strcmp(argv[1], "--selftest"))
         return ed_selftest();
     if (argc > 1 && !strcmp(argv[1], "--list"))
@@ -1824,5 +1942,13 @@ int main(int argc, char **argv)
     }
 
     FreeConsole();      /* modo GUI: sin ventana de consola */
-    return ed_gui();
+    if (argc > 1 && !strcmp(argv[1], "--projects")) {
+        if (ed_gui_create())
+            return 1;
+    } else {
+        /* Por defecto abre el editor de mapas (o el .mwmap/.mwproj dado). */
+        if (!edm_open(argc > 1 ? argv[1] : NULL))
+            return 1;
+    }
+    return ed_message_loop();
 }

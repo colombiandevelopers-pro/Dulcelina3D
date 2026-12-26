@@ -139,7 +139,7 @@ OpenGL 1.1 → rasterizador software. `--renderer` permite forzarlo.
 | Conversor de PC | Python 3 | ✅ glTF/GLB, OBJ, MD2, MD3 e IQM -> MDL3 |
 | PS1 (PSn00bSDK) | mipsel-none-elf GCC 12.3 | ✅ PS-EXE de ~1,17 MB; bring-up software→VRAM; backend GPU 🔜 |
 | Dreamcast / N64 | KallistiOS / libdragon | 🔜 misma API HAL, backend pendiente |
-| Vulkan | — | 🔜 la HAL admite backend; el ejecutable de escritorio usa OpenGL |
+| Vulkan | MinGW-w64 + cabeceras Vulkan (`VKINC`) | ⚙️ opcional: `mingw32-make VULKAN=1`; por defecto se compila solo software + OpenGL |
 
 Reproducido en MS-DOS real (emulado) con DOSBox Pure a través de RetroArch:
 
@@ -209,9 +209,10 @@ El renderer de escritorio se elige con `--renderer gl|opengl|sw|software`
 (por defecto intenta OpenGL y cae a software si no hay contexto). `--vsync 0`
 desactiva la sincronización vertical y `--shot ruta.ppm --frames N` captura el
 framebuffer (incluido el HUD) y sale: es útil para validar el backend de
-hardware sin depender de capturas de pantalla. `--renderer vulkan` se acepta
-para no romper scripts, pero avisa de que Vulkan aún no está compilado y usa
-OpenGL. `--underwater` coloca la cámara bajo el mar en la escena 4 para probar
+hardware sin depender de capturas de pantalla. `--fixedstep` fija `dt = 1/60 s`
+(como el headless) para que las capturas sean reproducibles entre backends.
+`--renderer vulkan` usa Vulkan solo si el ejecutable se compiló con
+`mingw32-make VULKAN=1`; si no, avisa y usa OpenGL. `--underwater` coloca la cámara bajo el mar en la escena 4 para probar
 la niebla/tinte subacuático. En la escena 5, `--inside`, `--dungeon`, `--inv`,
 `--talk` y `--quest` arrancan directamente en la posada, la mazmorra, el
 inventario, un diálogo o la misión aceptada; `--floor 0|1` elige la planta,
@@ -224,9 +225,30 @@ pausa, `--mute` desactiva el audio, `--light N` fuerza el nivel de luz global
 `--pitch N` la orientación inicial de la cámara e `--inside-kind 0|1` elige
 casa o posada con `--inside`.
 
-El **editor de proyectos** (`build/motor3d_editor.exe`) tiene GUI Win32 con
-vista previa viva de los 5 tipos (arrastrar = girar, rueda = zoom, exportar
-PPM, duplicar, `.bat` con los parámetros del proyecto) y modo CLI:
+El **editor de mapas** es lo que abre `build/motor3d_editor.exe` por defecto.
+Un mapa (`maps/*.mwmap`, texto `MWMAP 1`) son salas (sectores), portales
+entre salas pegadas y objetos (inicio, salida, cofres, enemigos, jefe, llaves,
+puertas, trampas, escaleras, luces, PNJ):
+
+- Planta 2D a la izquierda: `R` dibuja salas arrastrando, `P` crea un portal
+  con un clic en la pared común, `O` coloca el objeto elegido en la barra y
+  `V` selecciona, mueve y redimensiona con los tiradores. Rueda = zoom, botón
+  derecho = desplazar o menú contextual, doble clic = poner la cámara 3D ahí.
+- Vista 3D en vivo arriba a la derecha (arrastrar = mirar, rueda o W/S =
+  avanzar) y panel de propiedades con texturas, tamaños y alturas.
+- Deshacer/rehacer (`Ctrl+Z`/`Ctrl+Y`, 100 pasos), duplicar (`Ctrl+D`),
+  imán a rejilla (`G`), comprobación del mapa en vivo y aviso de cambios sin
+  guardar. `F1` muestra la guía rápida.
+- **Archivo > Importar ejemplo** carga los mapas de las demos: portales de la
+  escena 1, casa, posada y los dos pisos de la mazmorra. La primera vez se
+  escriben también en `maps/ejemplo_*.mwmap`. Abrir un `.mwproj` de mazmorra
+  o interior lo convierte en mapa.
+- `F5` (Probar) abre el mapa en el motor: `build\motor3d.exe --map maps\x.mwmap`.
+
+El **editor de proyectos** (`motor3d_editor.exe --projects`, o el botón
+*Proyectos...* del editor de mapas) tiene GUI Win32 con vista previa viva de
+los 5 tipos (arrastrar = girar, rueda = zoom, exportar PPM, duplicar, `.bat`
+con los parámetros del proyecto) y modo CLI:
 
 ```powershell
 build\motor3d_editor.exe --selftest
@@ -237,6 +259,11 @@ build\motor3d_editor.exe --validate projects\mi_pueblo.mwproj
 build\motor3d_editor.exe --render projects\mi_pueblo.mwproj build\mi_pueblo.ppm
 build\motor3d_editor.exe --duplicate mi_pueblo mi_pueblo_2
 build\motor3d_editor.exe --delete mi_pueblo
+build\motor3d_editor.exe maps\mi_mapa.mwmap            # abre un mapa
+build\motor3d_editor.exe --map-export-examples maps     # escribe los ejemplos
+build\motor3d_editor.exe --map-validate maps\mi_mapa.mwmap
+build\motor3d_editor.exe --map-render maps\mi_mapa.mwmap build\mapa.ppm [x z yaw [pitch]]
+build\motor3d_editor.exe --gui-test build\gui.bmp       # prueba de interfaz
 ```
 
 La **versión de escritorio usa aceleración por hardware** por defecto:
@@ -342,8 +369,21 @@ mingw32-make gltest        # captura de la galería con el backend OpenGL
 mingw32-make bench         # linea base de rendimiento + regresion de hashes
 mingw32-make editor        # editor de proyectos (GUI Win32 + modo CLI)
 mingw32-make editortest    # autotest del editor: 5 previews reales, parser, args, PPM
-powershell -File scripts/ci.ps1   # build + tests + regresion + build DOS
+powershell -File scripts/ci.ps1   # build + tests + regresion + paridad SW/GL + build DOS
+powershell -File scripts/parity.ps1 -Report   # paridad SW vs OpenGL sin fallar
 ```
+
+`scripts/parity.ps1` captura las escenas 0, 2, 3, 4 y 5 con `--renderer sw` y
+`--renderer gl` (`--fixedstep`, mismos frames), quita el HUD, reduce 4×4 para
+anular el tramado de 8 bpp y compara con `tools/parity_check.py`. Imágenes y
+diferencias quedan en `build/parity/` (`tools/ppm_strip_png.py` las une en un
+PNG). Necesita ventana y OpenGL; en un equipo sin GPU usa `ci.ps1 -SkipParity`.
+
+El agua sigue el mismo modelo en los dos backends: el rasterizador software la
+difiere (`mw_render_set_defer` / `mw_render_end`) y la dibuja tras la geometría
+opaca con mezcla por tramado 50 %; el shader de agua de OpenGL usa la misma
+textura de paleta × `shade`, alfa 0,5 y niebla por vértice. Bajo el agua GL
+conserva su sombreado propio.
 
 El autotest cubre: aritmética 16.16, redondeo simétrico (`fx_round` negativo),
 raíces y distancias largas (>181 u) en 2D/3D y normalización, identidades
@@ -677,8 +717,9 @@ memoria (la caché es de tamaño constante).
   `pad`), pero el esqueleto no se conserva en runtime: las animaciones se
   hornean por frame y `bone_id` queda preparado para partes rígidas.
 - El backend de hardware es **OpenGL 3.3 compatibility** (con fallback 1.1 y
-  software); **Vulkan** está pendiente (la HAL admite el vtable y el contrato de
-  instancing). La niebla de OpenGL usa coordenada de niebla por vértice
+  software); **Vulkan** (`src/platform/win32/mw_vk.c`) es opcional y
+  experimental: solo entra con `mingw32-make VULKAN=1` y no está cubierto por
+  la prueba de paridad. La niebla de OpenGL usa coordenada de niebla por vértice
   (`glFogCoordfEXT`) con los mismos niveles 0..15 que el rasterizador software,
   pero sin el dithering ordenado 8×8; los portales usan stencil en lugar del
   recorte poligonal exacto 2D.

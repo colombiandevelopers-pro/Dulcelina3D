@@ -567,6 +567,38 @@ static mw_stream_record *stream_record_touch(mw_stream *s, s64 cx, s64 cz)
     return r;
 }
 
+/* Registro de un slot usando su indice cacheado. El indice puede quedar viejo
+ * (registro desalojado o partida cargada); en ese caso se busca de forma
+ * lineal. mw_stream_update refresca los indices una vez por frame, asi que en
+ * regimen normal el render y las consultas no recorren records[]. */
+static mw_stream_record *stream_slot_record_cached(const mw_stream *s,
+                                                   const mw_stream_slot *sl)
+{
+    int i = sl->rec;
+
+    if (i >= 0 && i < MW_STREAM_RECORDS) {
+        const mw_stream_record *r = &s->records[i];
+        if (r->valid && r->cx == sl->cx && r->cz == sl->cz)
+            return (mw_stream_record *)r;
+    }
+    return MW_NULL;
+}
+
+static const mw_stream_record *stream_slot_record(const mw_stream *s,
+                                                  const mw_stream_slot *sl)
+{
+    const mw_stream_record *r = stream_slot_record_cached(s, sl);
+    return r ? r : mw_stream_record_find(s, sl->cx, sl->cz);
+}
+
+static void stream_slot_set_record(mw_stream *s, mw_stream_slot *sl,
+                                   const mw_stream_record *r)
+{
+    sl->rec = r ? (s16)(r - s->records) : (s16)-1;
+}
+
+typedef char mw_stream_rec_index_check[(MW_STREAM_RECORDS <= 32767) ? 1 : -1];
+
 s64 mw_stream_base_cx(const mw_stream *s) { return s->base_cx; }
 s64 mw_stream_base_cz(const mw_stream *s) { return s->base_cz; }
 
@@ -685,7 +717,7 @@ static void stream_load_ring(mw_stream *s, s64 ccx, s64 ccz, int r,
         sl->valid = 1;
         s->loads++;
         (*budget)--;
-        stream_record_touch(s, ccx, ccz);
+        stream_slot_set_record(s, sl, stream_record_touch(s, ccx, ccz));
         return;
     }
 
@@ -719,7 +751,7 @@ static void stream_load_ring(mw_stream *s, s64 ccx, s64 ccz, int r,
             sl->valid = 1;
             s->loads++;
             (*budget)--;
-            stream_record_touch(s, cx, cz);
+            stream_slot_set_record(s, sl, stream_record_touch(s, cx, cz));
         }
     }
 }
@@ -744,6 +776,17 @@ void mw_stream_update(mw_stream *s, fx x, fx z)
 
     for (r = 0; r <= MW_STREAM_RADIUS; ++r)
         stream_load_ring(s, ccx, ccz, r, &budget);
+
+    /* Refresca indices de registro viejos (desalojo o carga de partida). */
+    {
+        int i;
+        for (i = 0; i < MW_STREAM_SLOTS; ++i) {
+            mw_stream_slot *sl = &s->slots[i];
+            if (sl->valid && !stream_slot_record_cached(s, sl))
+                stream_slot_set_record(
+                    s, sl, mw_stream_record_find(s, sl->cx, sl->cz));
+        }
+    }
 
     /* Prefetch del anillo siguiente cuando quedan huecos libres. No se
      * fuerza si la cache esta llena: evita recargar en bucle los mismos
@@ -884,7 +927,7 @@ int mw_stream_collect_item(mw_stream *s, fx x, fx z)
             continue;
         ox = stream_local_origin_x(s, sl->cx);
         oz = stream_local_origin_z(s, sl->cz);
-        rec = mw_stream_record_find(s, sl->cx, sl->cz);
+        rec = stream_slot_record(s, sl);
 
         for (j = 0; j < sl->chunk.item_count; ++j) {
             fx ix, iz, d;
@@ -967,7 +1010,7 @@ int mw_stream_enemy_threat(const mw_stream *s, fx x, fx z)
 
         if (!sl->valid || !stream_chunk_near_player(s, sl, x, z))
             continue;
-        rec = mw_stream_record_find(s, sl->cx, sl->cz);
+        rec = stream_slot_record(s, sl);
         ox = stream_local_origin_x(s, sl->cx);
         oz = stream_local_origin_z(s, sl->cz);
 
@@ -999,7 +1042,7 @@ int mw_stream_attack(mw_stream *s, fx x, fx z)
 
         if (!sl->valid || !stream_chunk_near_player(s, sl, x, z))
             continue;
-        rec = mw_stream_record_find(s, sl->cx, sl->cz);
+        rec = stream_slot_record(s, sl);
         ox = stream_local_origin_x(s, sl->cx);
         oz = stream_local_origin_z(s, sl->cz);
 
@@ -1049,7 +1092,7 @@ int mw_stream_nearest_enemy(const mw_stream *s, fx x, fx z,
         if (stream_abs64(sl->cx - s->base_cx) > MW_STREAM_RADIUS + 1 ||
             stream_abs64(sl->cz - s->base_cz) > MW_STREAM_RADIUS + 1)
             continue;
-        rec = mw_stream_record_find(s, sl->cx, sl->cz);
+        rec = stream_slot_record(s, sl);
         ox = stream_local_origin_x(s, sl->cx);
         oz = stream_local_origin_z(s, sl->cz);
 
@@ -1255,6 +1298,7 @@ static void stream_emit_skirts(const mw_stream_chunk *ch,
 }
 
 static void stream_render_chunk(const mw_stream *s, const mw_stream_chunk *ch,
+                                const mw_stream_record *chunk_rec,
                                 s64 gcx, s64 gcz,
                                 const mw_camera *cam, fx ox, fx oz,
                                 int step, u32 tick, fx water_u, fx water_v)
@@ -1389,7 +1433,7 @@ static void stream_render_chunk(const mw_stream *s, const mw_stream_chunk *ch,
 
     /* Objetos persistentes: los recogidos no se vuelven a dibujar. */
     {
-        const mw_stream_record *rec = mw_stream_record_find(s, gcx, gcz);
+        const mw_stream_record *rec = chunk_rec;
         int i;
 
         for (i = 0; i < ch->item_count; ++i) {
@@ -1585,7 +1629,8 @@ void mw_stream_render(const mw_stream *s, const mw_camera *cam, u32 tick)
             continue;
 
         step = (d > MW_STREAM_LOD_DIST) ? 2 : 1;
-        stream_render_chunk(s, &sl->chunk, sl->cx, sl->cz, cam, ox, oz,
+        stream_render_chunk(s, &sl->chunk, stream_slot_record(s, sl),
+                            sl->cx, sl->cz, cam, ox, oz,
                             step, tick, water_u, water_v);
     }
 

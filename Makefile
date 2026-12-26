@@ -4,7 +4,8 @@
 # ---------------------------------------------------------------------------
 # MOTOR3D - Build de escritorio (Windows x64 / MinGW-w64)
 #
-#   mingw32-make            -> build/motor3d.exe      (ventana Win32)
+#   mingw32-make            -> build/motor3d.exe      (ventana Win32, sin Vulkan)
+#   mingw32-make VULKAN=1   -> idem, con el backend Vulkan opcional
 #   mingw32-make headless   -> build/mw3d_headless.exe (capturas/render)
 #   mingw32-make test       -> autotest del nucleo + modelos
 #   mingw32-make convtest   -> pruebas del conversor de formatos
@@ -20,9 +21,20 @@ CC     = $(MINGW)/bin/gcc.exe
 
 VKINC  ?= D:/proyectos/macondo/macondo/.toolchain/android-ndk-r30/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include
 CFLAGS  = -std=gnu99 -O2 -Wall -Wextra -Wno-unused-parameter \
-          -Isrc/core -Isrc/render -Isrc/world -Isrc/game -Ibuild/vkinc -DMW_ENABLE_VULKAN=1
+          -Isrc/core -Isrc/render -Isrc/world -Isrc/game
 WINLIBS = -lgdi32 -luser32 -lwinmm -lopengl32
 
+# Vulkan es OPCIONAL (backend experimental). Por defecto se compila solo
+# software + OpenGL. Para incluirlo:  mingw32-make VULKAN=1 (necesita VKINC).
+VULKAN ?= 0
+ifeq ($(VULKAN),1)
+CFLAGS += -Ibuild/vkinc -DMW_ENABLE_VULKAN=1
+VKSRC = src/platform/win32/mw_vk.c
+VKDEP = build/vkinc
+else
+VKSRC =
+VKDEP =
+endif
 # WERROR=1 convierte los warnings en errores (util en CI).
 WERROR ?= 0
 ifeq ($(WERROR),1)
@@ -45,6 +57,7 @@ CORE = \
   src/render/mw_font.c \
   src/world/mw_terrain.c \
   src/world/mw_portal.c \
+  src/world/mw_map.c \
   src/world/mw_planet.c \
   src/world/mw_system.c \
   src/world/mw_living.c \
@@ -68,7 +81,7 @@ CORE = \
   src/game/mw_app.c
 
 MODEL = assets/models/demo.mdl
-WINSRC = src/platform/win32/mw_gl.c src/platform/win32/mw_vk.c \
+WINSRC = src/platform/win32/mw_gl.c $(VKSRC) \
          src/platform/win32/mw_audio_win32.c src/platform/win32/main_win32.c
 HEADERS = $(wildcard src/core/*.h src/render/*.h src/world/*.h src/game/*.h)
 
@@ -104,25 +117,25 @@ editor: build/motor3d_editor.exe
 editortest: build/motor3d_editor.exe
 	build/motor3d_editor.exe --selftest
 
-build/motor3d_editor.exe: $(CORE) $(HEADERS) src/platform/editor/main_editor.c | build
-	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^) -lgdi32 -luser32
+build/motor3d_editor.exe: $(CORE) $(HEADERS) src/platform/editor/main_editor.c src/platform/editor/ed_mapwin.c src/platform/editor/ed_mapwin.h | build
+	$(CC) $(CFLAGS) -Isrc/platform/editor -o $@ $(filter %.c,$^) -lgdi32 -luser32 -lcomdlg32
 
 build/vkinc:
 	@if not exist build\vkinc\vulkan mkdir build\vkinc\vulkan
 	@if not exist build\vkinc\vk_video mkdir build\vkinc\vk_video
 	@powershell -NoProfile -Command "Copy-Item -Force '$(VKINC)/vulkan/vulkan.h','$(VKINC)/vulkan/vulkan_core.h','$(VKINC)/vulkan/vulkan_win32.h','$(VKINC)/vulkan/vk_platform.h' 'build/vkinc/vulkan/'; Copy-Item -Force '$(VKINC)/vk_video/*.h' 'build/vkinc/vk_video/'"
 
-build/motor3d.exe: $(CORE) $(HEADERS) $(WINSRC) | build build/vkinc
+build/motor3d.exe: $(CORE) $(HEADERS) $(WINSRC) | build $(VKDEP)
 	$(CC) $(CFLAGS) -mwindows -o $@ $(filter %.c,$^) $(WINLIBS)
 
 planet: build/motor3d_planeta.exe
 
-build/motor3d_planeta.exe: $(CORE) $(HEADERS) $(WINSRC) | build
+build/motor3d_planeta.exe: $(CORE) $(HEADERS) $(WINSRC) | build $(VKDEP)
 	$(CC) $(CFLAGS) -DMW_DEFAULT_SCENE=2 -mwindows -o $@ $(filter %.c,$^) $(WINLIBS)
 
 modelos: build/motor3d_modelos.exe
 
-build/motor3d_modelos.exe: $(CORE) $(HEADERS) $(WINSRC) | build
+build/motor3d_modelos.exe: $(CORE) $(HEADERS) $(WINSRC) | build $(VKDEP)
 	$(CC) $(CFLAGS) -DMW_DEFAULT_SCENE=3 -mwindows -o $@ $(filter %.c,$^) $(WINLIBS)
 
 headless: build/mw3d_headless.exe
