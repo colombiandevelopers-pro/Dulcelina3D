@@ -1,169 +1,167 @@
-# MOTOR3D — núcleo de motor 3D retro multiplataforma (C99)
+# MOTOR3D — cross-platform retro 3D engine core (C99)
 
-> **Proyecto:** Dulcelina 3d engine (c) copyright 2026 Colombian Developers  
-> **Licencia:** GNU General Public License, version 2 (GPL-2.0) — ver [`LICENSE`](LICENSE)
+> **Project:** Dulcelina 3d engine (c) copyright 2026 Colombian Developers  
+> **License:** GNU General Public License, version 2 (GPL-2.0) — see [`LICENSE`](LICENSE)
 
-Arquitectura inicial de un motor 3D estilo **Yeti3D evolucionado**, pensada
-para escritorio moderno y para consolas de 32/64 bits (PS1 como piso de
-hardware). Está basada en la documentación de `documentos/motor3d diseño
-inicial.txt`: punto fijo, memoria estática, rasterizador por software,
-mundo de celdas con rampas, sectores/portales, billboards y HAL gráfico.
+Initial architecture for an **evolved Yeti3D-style** 3D engine, designed for
+modern desktop and 32/64-bit consoles (PS1 as the hardware floor). It is based
+on the design notes in `documentos/motor3d diseño inicial.txt`: fixed-point
+math, static memory, software rasterizer, ramped cell-based world,
+sectors/portals, billboards, and a graphics HAL.
 
-**Estado:** compila y se ejecuta en **Windows x64** y en **MS-DOS (32 bits)**
-con cuatro demos jugables, el mundo vivo de escritorio y el mundo grande con
-streaming. En escritorio hay un
-**backend OpenGL 3.3 por hardware** (shaders + instancing, con fallback 1.1 y
-software):
+**Status:** builds and runs on **Windows x64** and **MS-DOS (32-bit)** with
+four playable demos, the desktop living world, and the large streaming world.
+On desktop there is a **hardware OpenGL 3.3 backend** (shaders + instancing,
+with 1.1 and software fallbacks):
 
-1. **Isla procedural** — terreno por celdas con 4 alturas, mar animado,
-   árboles billboard, niebla, física con gravedad y salto.
-2. **Portales/Sectores** — tres habitaciones conectadas por portales con
-   recorte convexo recursivo (occlusion culling sin coste de GPU).
-3. **Sistema de mini planetas** — tres esferas caminables con montañas,
-   mar y cráteres. El planeta activo se
-   mantiene siempre en el origen (0,0,0); al cambiar de planeta con `R` el
-   universo se **rebasea** (origen flotante) y los demás se ven en el cielo.
-   Caminas en línea recta, completas la vuelta y regresas a la baliza.
-   Con `F` despegas en **vuelo libre 6DOF**, viajas entre las tres esferas y
-   aterrizas con `Espacio` o `F`: una transición de 0,9 s acerca la cámara a la
-   superficie, rebasea el origen al nuevo planeta y devuelve el control a pie.
-4. **Galería de modelos 3D (MDL3)** — carga binaria cero-copia, vértices
-   `int16`, UV por triángulo en 1/16 de texel, keyframes, iluminación horneada,
-   texturas externas `.mwtex` y arena estática. La galería incluye `demo.mdl`,
-   `trooper.mdl` (MD2 + PCX) y `br_ambulance.mdl` (MD3 + 5 texturas JPG),
-   convirtiendo **glTF 2.0 (.gltf/.glb), OBJ, MD2, MD3 e IQM** con
-   `tools/mw_conv.py`; el runtime nunca parsea esos formatos. Ver
+1. **Procedural island** — cell-based terrain with 4 corner heights, animated
+   sea, billboard trees, fog, and physics with gravity and jumping.
+2. **Portals/Sectors** — three rooms connected by portals with recursive convex
+   clipping (occlusion culling at no GPU cost).
+3. **Mini-planet system** — three walkable spheres with mountains, sea, and
+   craters. The active planet is always kept at the origin (0,0,0); when
+   switching planets with `R`, the universe is **rebased** (floating origin)
+   and the others appear in the sky. Walk in a straight line, complete a full
+   lap, and return to the beacon. With `F` you take off into **6DOF free
+   flight**, travel between the three spheres, and land with `Space` or `F`: a
+   0.9 s transition brings the camera down to the surface, rebases the origin
+   to the new planet, and returns control on foot.
+4. **3D model gallery (MDL3)** — zero-copy binary loading, `int16` vertices,
+   per-triangle UVs at 1/16 texel precision, keyframes, baked lighting,
+   external `.mwtex` textures, and static arena allocation. The gallery
+   includes `demo.mdl`, `trooper.mdl` (MD2 + PCX), and `br_ambulance.mdl` (MD3 +
+   5 JPG textures), converted from **glTF 2.0 (.gltf/.glb), OBJ, MD2, MD3, and
+   IQM** via `tools/mw_conv.py`; the runtime never parses those formats. See
    [`docs/FORMATOS_3D.md`](docs/FORMATOS_3D.md).
-5. **Mundo vivo de escritorio** — pueblo con carretera en anillo, 11 casas,
-   8 coches/furgonetas siguiendo una ruta, 12 personas caminando, 3 barcos en
-   el mar, un avión en círculo y un volcán con humo/lava. Todo con modelos
-   MDL3; el hardware usa **instancing** y un **shader de agua** con efecto
-   subacuático, partículas y niebla.
-6. **Planetas grandes** — el sistema de escritorio usa radios 120/90/150 con
-   caché de 384 parches; en MS-DOS mantiene 30/24/34 para conservar memoria y
-   velocidad.
-7. **Mundo streaming estilo Daggerfall** — terreno procedural sin límite fijo:
-   una caché LRU de 36 chunks mantiene solo la ventana alrededor del jugador,
-   con generación incremental, prefetch, LOD y faldones. Las posiciones usan
-   **coordenadas globales de 64 bits** (`mw_worldpos`) y el origen se rebasea al
-   cruzar cada chunk. El estado por chunk (visitas, balizas, cofres, NPCs y
-   enemigos) persiste y se guarda en un binario **v3 little-endian con CRC**.
-8. **Vertical slice RPG** — vida, aguante, oro, pociones, arma, XP, niveles y
-   botín; diálogo con NPCs; enemigos persistentes y combate cuerpo a cuerpo;
-   muerte con reaparición en baliza; inventario/estado en `I` y guardado del
-   estado RPG como bloque extra del guardado v3.
-9. **Poblados e interiores** — pueblo determinista de 7 casas alrededor de la
-   plaza, modelos MDL3, colisión, puertas transitables e interior renderizado
-   con sectores/portales. Dentro hay un mercader con diálogo y venta de pociones;
-   salir con `H` devuelve al exterior.
-10. **Mazmorras modulares** — mazmorra determinista de 5–7 salas por planta en
-   rejilla 3×3, conectadas por pasillos y portales, con colisión por rectángulos
-   transitables, cofres, enemigos interiores, trampas de pinchos, una puerta
-   cerrada con llave y dos plantas unidas por escalera. Cada planta tiene su
-   jefe; derrotarlo completa la misión del anciano. Se entra con `H`, se
-   saquea/ataca/abre con `H`/`F` y se sale con `H`; cofres, enemigos, puertas,
-   llaves, trampas, jefes, planta activa y misión persisten en el guardado.
-11. **Interfaz con ratón, misiones y audio** — menús de diálogo e inventario con botones
-   clicables, resaltado al pasar el cursor y cierre de la automapa y del diario con clic.
-    Efectos procedurales (pasos, golpes, botín, puertas, pociones, nivel y
-    magia) y música de fondo, mezclados con `waveOut` en Win32; `N` silencia o
-    reactiva.
-12. **Editor de proyectos 2.0** — `build/motor3d_editor.exe`: vista previa viva
-    con el motor para los 5 tipos (streaming, planetas, mazmorra, poblado e
-    interior), cámara interactiva (arrastrar/rueda), validación, duplicado,
-    exportación PPM y `.bat` que reproduce semilla, luz, clima y cámara del
-    proyecto (`--seed`, `--light`, `--weather`, `--yaw`, `--pitch`, `--floor`,
-    `--inside-kind`). Ver [`docs/PLAN_RONDA_9.md`](docs/PLAN_RONDA_9.md).
+5. **Desktop living world** — town with a ring road, 11 houses, 8 cars/vans
+   following a route, 12 walking people, 3 boats on the sea, a circling
+   airplane, and a volcano with smoke/lava. All built with MDL3 models; the
+   hardware path uses **instancing** and a **water shader** with an underwater
+   effect, particles, and fog.
+6. **Large planets** — the desktop system uses radii 120/90/150 with a
+   384-patch cache; MS-DOS keeps 30/24/34 to conserve memory and speed.
+7. **Daggerfall-style streaming world** — procedural terrain with no fixed
+   limit: a 36-chunk LRU cache keeps only the window around the player, with
+   incremental generation, prefetching, LOD, and skirts. Positions use **64-bit
+   global coordinates** (`mw_worldpos`) and the origin is rebased whenever
+   crossing a chunk boundary. Per-chunk state (visits, beacons, chests, NPCs,
+   and enemies) persists and is saved in a **little-endian v3 binary with CRC**.
+8. **RPG vertical slice** — health, stamina, gold, potions, weapon, XP, levels,
+   and loot; NPC dialogue; persistent enemies and melee combat; death with
+   respawn at a beacon; inventory/status on `I`, and RPG state saved as an extra
+   block in the v3 save file.
+9. **Towns and interiors** — deterministic town of 7 houses around the plaza,
+   MDL3 models, collision, walkable doors, and an interior rendered with
+   sectors/portals. Inside there is a merchant with dialogue who sells potions;
+   exiting with `H` returns outside.
+10. **Modular dungeons** — deterministic dungeon with 5–7 rooms per floor on a
+    3×3 grid, connected by corridors and portals, with walkable-rectangle
+    collision, chests, indoor enemies, spike traps, a locked door requiring a
+    key, and two floors linked by stairs. Each floor has a boss; defeating it
+    completes the elder's quest. Enter with `H`, loot/attack/open with `H`/`F`,
+    and exit with `H`; chests, enemies, doors, keys, traps, bosses, active
+    floor, and quest state all persist in the save file.
+11. **Mouse UI, quests, and audio** — dialogue and inventory menus with
+    clickable buttons, hover highlighting, and click-to-close automap and quest
+    journal. Procedural sound effects (footsteps, hits, loot, doors, potions,
+    level-up, and magic) and background music, mixed with `waveOut` on Win32;
+    `N` mutes or unmutes.
+12. **Project Editor 2.0** — `build/motor3d_editor.exe`: live engine preview
+    for all 5 types (streaming, planets, dungeon, town, and interior),
+    interactive camera (drag/scroll), validation, duplication, PPM export, and
+    a `.bat` launcher that reproduces the project's seed, lighting, weather,
+    and camera (`--seed`, `--light`, `--weather`, `--yaw`, `--pitch`, `--floor`,
+    `--inside-kind`). See [`docs/PLAN_RONDA_9.md`](docs/PLAN_RONDA_9.md).
 
-La selección de backend es automática: OpenGL 3.3 (shaders + instancing) →
-OpenGL 1.1 → rasterizador software. `--renderer` permite forzarlo.
+Backend selection is automatic: OpenGL 3.3 (shaders + instancing) →
+OpenGL 1.1 → software rasterizer. `--renderer` lets you force one.
 
-![Isla procedural](docs/img/01_isla.png)
-![Portales](docs/img/03_portal_a.png)
-![Sistema planetario](docs/img/08_planeta.png)
-![Otro planeta activo](docs/img/12_sistema_b.png)
-![Vuelta completa](docs/img/10_planeta_retorno.png)
-![Vuelo entre planetas](docs/img/13_vuelo.png)
-![Modelo MDL3 convertido desde OBJ](docs/img/15_modelo.png)
-![Galería de modelos con texturas y OpenGL](docs/img/16_galeria_gl.png)
-![Mundo vivo con OpenGL, instancing y shader de agua](docs/img/17_mundo_vivo_gl.png)
-![Mundo vivo con el rasterizador software](docs/img/18_mundo_vivo_sw.png)
-![Modo subacuático con niebla y shader de agua](docs/img/19_underwater.png)
-![Mundo streaming: terreno grande con árboles y chunks](docs/img/20_streaming.png)
-![Automapa de chunks y balizas](docs/img/21_streaming_map.png)
-![Viaje largo con cargas/descargas y coordenadas globales](docs/img/22_streaming_travel.png)
-![Inventario y estado RPG](docs/img/23_inventory.png)
-![Diálogo con un mercader](docs/img/24_dialog.png)
-![Enemigo salteador y HUD de combate](docs/img/25_enemy.png)
-![Casa del poblado con puerta](docs/img/26_town.png)
-![Interior de la posada con mercader](docs/img/27_interior.png)
-![Mazmorra modular con salas y portales](docs/img/28_dungeon.png)
-![Enemigo y cofre en una sala de mazmorra](docs/img/29_dungeon_enemy.png)
-![Poblado con OpenGL 3.3 e instancing](docs/img/30_town_gl.png)
-![Mazmorra con OpenGL 3.3 y regiones/stencil](docs/img/31_dungeon_gl.png)
-![Inventario con botones de ratón en OpenGL](docs/img/32_ui_inventory_gl.png)
-![Diálogo con botones de ratón en OpenGL](docs/img/33_ui_dialog_gl.png)
-![Mazmorra con llaves, trampas y puerta cerrada](docs/img/34_dungeon_features_gl.png)
-![Puerta cerrada con llave en OpenGL](docs/img/35_dungeon_door_gl.png)
-![Llave recogible en una sala](docs/img/36_dungeon_key_gl.png)
-![Trampa de pinchos y enemigo](docs/img/37_dungeon_trap_gl.png)
-![Jefe de la mazmorra con vida propia](docs/img/38_dungeon_boss_gl.png)
-![Escalera entre plantas de la mazmorra](docs/img/39_dungeon_stairs_gl.png)
-![Cripta inferior con su propio jefe](docs/img/40_dungeon_crypt_gl.png)
-![Diario de misiones con recompensa](docs/img/41_quest_log_gl.png)
-![Vecino con rutina diaria en el poblado](docs/img/42_town_npc_gl.png)
-![Diálogo con el anciano de la plaza](docs/img/43_town_npc_dialog_gl.png)
-![Menú de pausa con ratón](docs/img/44_pause_menu_gl.png)
+![Procedural island](docs/img/01_isla.png)
+![Portals](docs/img/03_portal_a.png)
+![Planetary system](docs/img/08_planeta.png)
+![Another active planet](docs/img/12_sistema_b.png)
+![Full lap](docs/img/10_planeta_retorno.png)
+![Interplanetary flight](docs/img/13_vuelo.png)
+![MDL3 model converted from OBJ](docs/img/15_modelo.png)
+![Model gallery with textures and OpenGL](docs/img/16_galeria_gl.png)
+![Living world with OpenGL, instancing, and water shader](docs/img/17_mundo_vivo_gl.png)
+![Living world with the software rasterizer](docs/img/18_mundo_vivo_sw.png)
+![Underwater mode with fog and water shader](docs/img/19_underwater.png)
+![Streaming world: large terrain with trees and chunks](docs/img/20_streaming.png)
+![Automap of chunks and beacons](docs/img/21_streaming_map.png)
+![Long journey with loads/unloads and global coordinates](docs/img/22_streaming_travel.png)
+![Inventory and RPG stats](docs/img/23_inventory.png)
+![Dialogue with a merchant](docs/img/24_dialog.png)
+![Raider enemy and combat HUD](docs/img/25_enemy.png)
+![Town house with doorway](docs/img/26_town.png)
+![Inn interior with merchant](docs/img/27_interior.png)
+![Modular dungeon with rooms and portals](docs/img/28_dungeon.png)
+![Enemy and chest in a dungeon room](docs/img/29_dungeon_enemy.png)
+![Town with OpenGL 3.3 and instancing](docs/img/30_town_gl.png)
+![Dungeon with OpenGL 3.3 and regions/stencil](docs/img/31_dungeon_gl.png)
+![Inventory with mouse buttons in OpenGL](docs/img/32_ui_inventory_gl.png)
+![Dialogue with mouse buttons in OpenGL](docs/img/33_ui_dialog_gl.png)
+![Dungeon with keys, traps, and locked door](docs/img/34_dungeon_features_gl.png)
+![Locked door in OpenGL](docs/img/35_dungeon_door_gl.png)
+![Collectible key in a room](docs/img/36_dungeon_key_gl.png)
+![Spike trap and enemy](docs/img/37_dungeon_trap_gl.png)
+![Dungeon boss with its own health bar](docs/img/38_dungeon_boss_gl.png)
+![Staircase between dungeon floors](docs/img/39_dungeon_stairs_gl.png)
+![Lower crypt with its own boss](docs/img/40_dungeon_crypt_gl.png)
+![Quest journal with reward](docs/img/41_quest_log_gl.png)
+![Town villager with daily routine](docs/img/42_town_npc_gl.png)
+![Dialogue with the plaza elder](docs/img/43_town_npc_dialog_gl.png)
+![Pause menu with mouse](docs/img/44_pause_menu_gl.png)
 
-## Validación
+## Validation
 
-| Plataforma | Compilador / ejecución | Estado |
+| Platform | Compiler / runtime | Status |
 |---|---|---|
-| Windows x64 | MinGW-w64 GCC 15.2 | ✅ 320×200 software, ~53 FPS, ~2.000 triángulos |
-| Windows x64 + OpenGL | MinGW-w64 GCC 15.2 / WGL | ✅ GL 3.3 compatibility: shaders, instancing, agua y HUD |
-| Galería de modelos | Windows x64 / OpenGL / software | ✅ demo + trooper (MD2) + ambulancia (MD3, 5 texturas) |
-| Mundo vivo | Windows x64 / OpenGL / software | ✅ casas, coches, personas, barcos, avión, volcán y partículas |
-| Mundo streaming | Windows x64 / headless | ✅ s64, rebase, 10.000 u, entidades, guardado v3 con CRC |
-| Vertical slice RPG | Windows x64 / headless | ✅ misión encadenada, botín, diálogo, combate y persistencia |
-| Interfaz con ratón | Windows x64 | ✅ botones en diálogo/inventario/diario y cierre de mapa |
-| Audio procedural | Windows x64 / MS-DOS | ✅ SFX y música con waveOut; bips de PC speaker en DOS; mute con `N` |
-| Poblados e interiores | Windows x64 / headless | ✅ casas, rutinas de vecinos, colisión, puertas y guardado |
-| Mazmorras modulares | Windows x64 / headless | ✅ dos plantas, escalera, jefe, cofres, trampas, puertas con llave y persistencia |
-| Ruta OpenGL de escritorio | Windows x64 | ✅ casas instanciadas, interiores y mazmorras con stencil |
-| Planeta grande | Windows x64 / headless | ✅ radios 120/90/150; vuelta completa en 6470 frames |
-| MS-DOS (DJGPP i586, 32 bits) | DJGPP GCC 12.2 + CWSDPMI | ✅ VGA Mode 13h, 320×200, 40–53 FPS en DOSBox Pure |
-| Mini planeta | Windows / headless | ✅ vuelta completa: 754 u recorridas, regreso a 2 u del inicio |
-| Sistema de planetas | Windows x64 / MS-DOS | ✅ 3 cuerpos, rebase del activo al origen y `R` para cambiar |
-| Vuelo y aterrizaje | Windows / MS-DOS / headless | ✅ despegue, vuelo 6DOF, descenso de 0,9 s y rebase al planeta destino |
-| Modelos MDL3 | Windows / MS-DOS / headless | ✅ carga desde arena, keyframes, UV 1/16, texturas y dibujo cero-copia |
-| Conversor de PC | Python 3 | ✅ glTF/GLB, OBJ, MD2, MD3 e IQM -> MDL3 |
-| PS1 (PSn00bSDK) | mipsel-none-elf GCC 12.3 | ✅ PS-EXE de ~1,17 MB; bring-up software→VRAM; backend GPU 🔜 |
-| Dreamcast / N64 | KallistiOS / libdragon | 🔜 misma API HAL, backend pendiente |
-| Vulkan | MinGW-w64 + cabeceras Vulkan (`VKINC`) | ⚙️ opcional: `mingw32-make VULKAN=1`; por defecto se compila solo software + OpenGL |
+| Windows x64 | MinGW-w64 GCC 15.2 | ✅ 320×200 software, ~53 FPS, ~2,000 triangles |
+| Windows x64 + OpenGL | MinGW-w64 GCC 15.2 / WGL | ✅ GL 3.3 compatibility: shaders, instancing, water, and HUD |
+| Model gallery | Windows x64 / OpenGL / software | ✅ demo + trooper (MD2) + ambulance (MD3, 5 textures) |
+| Living world | Windows x64 / OpenGL / software | ✅ houses, cars, people, boats, airplane, volcano, and particles |
+| Streaming world | Windows x64 / headless | ✅ s64, rebase, 10,000 u, entities, v3 save with CRC |
+| RPG vertical slice | Windows x64 / headless | ✅ chained quest, loot, dialogue, combat, and persistence |
+| Mouse UI | Windows x64 | ✅ buttons in dialogue/inventory/journal and map close |
+| Procedural audio | Windows x64 / MS-DOS | ✅ SFX and music with waveOut; PC speaker beeps on DOS; mute with `N` |
+| Towns and interiors | Windows x64 / headless | ✅ houses, villager routines, collision, doors, and saving |
+| Modular dungeons | Windows x64 / headless | ✅ two floors, stairs, boss, chests, traps, locked doors, and persistence |
+| Desktop OpenGL path | Windows x64 | ✅ instanced houses, interiors, and dungeons with stencil |
+| Large planet | Windows x64 / headless | ✅ radii 120/90/150; full lap in 6470 frames |
+| MS-DOS (DJGPP i586, 32-bit) | DJGPP GCC 12.2 + CWSDPMI | ✅ VGA Mode 13h, 320×200, 40–53 FPS in DOSBox Pure |
+| Mini-planet | Windows / headless | ✅ full lap: 754 u traveled, returned within 2 u of start |
+| Planet system | Windows x64 / MS-DOS | ✅ 3 bodies, active body rebased to origin, and `R` to switch |
+| Flight and landing | Windows / MS-DOS / headless | ✅ takeoff, 6DOF flight, 0.9 s descent, and rebase to target planet |
+| MDL3 models | Windows / MS-DOS / headless | ✅ arena loading, keyframes, 1/16 UVs, textures, and zero-copy draw |
+| PC converter | Python 3 | ✅ glTF/GLB, OBJ, MD2, MD3, and IQM -> MDL3 |
+| PS1 (PSn00bSDK) | mipsel-none-elf GCC 12.3 | ✅ ~1.17 MB PS-EXE; software→VRAM bring-up; GPU backend 🔜 |
+| Dreamcast / N64 | KallistiOS / libdragon | 🔜 same HAL API, backend pending |
+| Vulkan | MinGW-w64 + Vulkan headers (`VKINC`) | ⚙️ optional: `mingw32-make VULKAN=1`; builds software + OpenGL only by default |
 
-Reproducido en MS-DOS real (emulado) con DOSBox Pure a través de RetroArch:
+Tested on real (emulated) MS-DOS with DOSBox Pure via RetroArch:
 
 ![MS-DOS](docs/img/06_dos_isla.png)
-![Sistema planetario en MS-DOS](docs/img/11_dos_planeta.png)
-![Vuelo en MS-DOS](docs/img/14_dos_vuelo.png)
+![Planetary system in MS-DOS](docs/img/11_dos_planeta.png)
+![Flight in MS-DOS](docs/img/14_dos_vuelo.png)
 
-## Compilar y ejecutar
+## Build and Run
 
-El proyecto usa el toolchain compartido de este equipo. Las rutas se pueden
-sobreescribir (`MINGW=...`, `DJGPP=...`).
+The project uses the shared toolchain installed on this machine. Paths can be
+overridden (`MINGW=...`, `DJGPP=...`).
 
 ### Windows x64
 
 ```powershell
-# desde D:\proyectos\motor3D
+# from D:\proyectos\motor3D
 powershell -File scripts/build_windows.ps1
 
-.\build\motor3d.exe                 # demo con ventana 960x600 y OpenGL
-.\build\motor3d_planeta.exe         # ejecutable dedicado al sistema de mini planetas
-.\build\motor3d_modelos.exe         # galería de modelos con texturas (OpenGL)
-.\build\motor3d.exe --scene 4       # mundo vivo: pueblo, tráfico, mar y volcán
-.\build\motor3d.exe --scene 5       # mundo grande con streaming y guardado
-.\build\motor3d.exe --renderer sw   # fuerza el rasterizador por software
+.\build\motor3d.exe                 # demo with 960x600 window and OpenGL
+.\build\motor3d_planeta.exe         # dedicated mini-planet system executable
+.\build\motor3d_modelos.exe         # textured model gallery (OpenGL)
+.\build\motor3d.exe --scene 4       # living world: town, traffic, sea, and volcano
+.\build\motor3d.exe --scene 5       # large world with streaming and saving
+.\build\motor3d.exe --renderer sw   # force the software rasterizer
 .\build\motor3d_modelos.exe --renderer sw
 .\build\motor3d_modelos.exe --shot build\galeria.ppm --frames 60
 .\build\motor3d.exe --scene 4 --shot build\mundo_vivo.ppm --frames 90
@@ -177,7 +175,7 @@ powershell -File scripts/build_windows.ps1
 .\build\motor3d.exe --scene 5 --inv --shot build\inv_gl.ppm --frames 60
 .\build\motor3d.exe --scene 5 --talk --shot build\dialogo_gl.ppm --frames 60
 .\build\motor3d.exe --scene 5 --quest --journal --shot build\diario_gl.ppm --frames 60
-.\build\motor3d.exe --scene 5 --mute   # arranca sin audio
+.\build\motor3d.exe --scene 5 --mute   # start with audio muted
 .\build\mw3d_headless.exe --selftest
 .\build\mw3d_headless.exe --modeltest
 .\build\mw3d_headless.exe --streamtest
@@ -205,50 +203,51 @@ powershell -File scripts/build_windows.ps1
 .\build\mw3d_headless.exe --scene 5 --player --dungeon --frames 60 --out build\mazmorra.ppm
 ```
 
-El renderer de escritorio se elige con `--renderer gl|opengl|sw|software`
-(por defecto intenta OpenGL y cae a software si no hay contexto). `--vsync 0`
-desactiva la sincronización vertical y `--shot ruta.ppm --frames N` captura el
-framebuffer (incluido el HUD) y sale: es útil para validar el backend de
-hardware sin depender de capturas de pantalla. `--fixedstep` fija `dt = 1/60 s`
-(como el headless) para que las capturas sean reproducibles entre backends.
-`--renderer vulkan` usa Vulkan solo si el ejecutable se compiló con
-`mingw32-make VULKAN=1`; si no, avisa y usa OpenGL. `--underwater` coloca la cámara bajo el mar en la escena 4 para probar
-la niebla/tinte subacuático. En la escena 5, `--inside`, `--dungeon`, `--inv`,
-`--talk` y `--quest` arrancan directamente en la posada, la mazmorra, el
-inventario, un diálogo o la misión aceptada; `--floor 0|1` elige la planta,
-`--focus door|key|trap|boss|stairs` enfoca un elemento de la mazmorra,
-`--npcfocus N` coloca la cámara delante de un vecino, `--pause` abre el menú de
-pausa, `--mute` desactiva el audio, `--light N` fuerza el nivel de luz global
-(0..15) del ciclo día/noche, `--torch N` regula la antorcha del jugador y
-`--weather clear|rain|snow` elige el clima. Para proyectos del editor:
-`--seed N` fija la semilla (mundo/poblado/mazmorra/planetas), `--yaw N` y
-`--pitch N` la orientación inicial de la cámara e `--inside-kind 0|1` elige
-casa o posada con `--inside`.
+The desktop renderer is chosen with `--renderer gl|opengl|sw|software`
+(defaults to trying OpenGL and falling back to software if no context is
+available). `--vsync 0` disables vertical sync, and `--shot ruta.ppm --frames N`
+captures the framebuffer (including the HUD) and exits: this is useful for
+validating the hardware backend without relying on screen captures.
+`--fixedstep` fixes `dt = 1/60 s` (matching headless) so screenshots are
+reproducible across backends. `--renderer vulkan` uses Vulkan only if the
+executable was built with `mingw32-make VULKAN=1`; otherwise it warns and uses
+OpenGL. `--underwater` places the camera beneath the sea in scene 4 to test the
+underwater fog/tint. In scene 5, `--inside`, `--dungeon`, `--inv`, `--talk`,
+and `--quest` start directly in the inn, the dungeon, the inventory, a
+dialogue, or with the quest accepted; `--floor 0|1` chooses the floor,
+`--focus door|key|trap|boss|stairs` focuses on a dungeon feature, `--npcfocus N`
+places the camera in front of a villager, `--pause` opens the pause menu,
+`--mute` disables audio, `--light N` forces the global light level (0..15) of
+the day/night cycle, `--torch N` adjusts the player's torch, and
+`--weather clear|rain|snow` chooses the weather. For editor projects:
+`--seed N` sets the seed (world/town/dungeon/planets), `--yaw N` and `--pitch N`
+set the initial camera orientation, and `--inside-kind 0|1` chooses house or
+inn with `--inside`.
 
-El **editor de mapas** es lo que abre `build/motor3d_editor.exe` por defecto.
-Un mapa (`maps/*.mwmap`, texto `MWMAP 1`) son salas (sectores), portales
-entre salas pegadas y objetos (inicio, salida, cofres, enemigos, jefe, llaves,
-puertas, trampas, escaleras, luces, PNJ):
+The **map editor** is what `build/motor3d_editor.exe` opens by default. A map
+(`maps/*.mwmap`, text format `MWMAP 1`) consists of rooms (sectors), portals
+between adjacent rooms, and objects (start, exit, chests, enemies, boss, keys,
+doors, traps, stairs, lights, NPCs):
 
-- Planta 2D a la izquierda: `R` dibuja salas arrastrando, `P` crea un portal
-  con un clic en la pared común, `O` coloca el objeto elegido en la barra y
-  `V` selecciona, mueve y redimensiona con los tiradores. Rueda = zoom, botón
-  derecho = desplazar o menú contextual, doble clic = poner la cámara 3D ahí.
-- Vista 3D en vivo arriba a la derecha (arrastrar = mirar, rueda o W/S =
-  avanzar) y panel de propiedades con texturas, tamaños y alturas.
-- Deshacer/rehacer (`Ctrl+Z`/`Ctrl+Y`, 100 pasos), duplicar (`Ctrl+D`),
-  imán a rejilla (`G`), comprobación del mapa en vivo y aviso de cambios sin
-  guardar. `F1` muestra la guía rápida.
-- **Archivo > Importar ejemplo** carga los mapas de las demos: portales de la
-  escena 1, casa, posada y los dos pisos de la mazmorra. La primera vez se
-  escriben también en `maps/ejemplo_*.mwmap`. Abrir un `.mwproj` de mazmorra
-  o interior lo convierte en mapa.
-- `F5` (Probar) abre el mapa en el motor: `build\motor3d.exe --map maps\x.mwmap`.
+- 2D floor plan on the left: `R` draws rooms by dragging, `P` creates a portal
+  with a click on a shared wall, `O` places the object selected on the toolbar,
+  and `V` selects, moves, and resizes with handles. Mouse wheel = zoom, right
+  button = pan or context menu, double-click = move the 3D camera there.
+- Live 3D view at top right (drag = look, wheel or W/S = move forward) and a
+  properties panel with textures, sizes, and heights.
+- Undo/redo (`Ctrl+Z`/`Ctrl+Y`, 100 steps), duplicate (`Ctrl+D`), grid snap
+  (`G`), live map validation, and unsaved-changes prompt. `F1` shows the quick
+  guide.
+- **Archivo > Importar ejemplo** (File > Import example) loads the demo maps:
+  scene 1 portals, house, inn, and both dungeon floors. The first time they are
+  also written to `maps/ejemplo_*.mwmap`. Opening a dungeon or interior
+  `.mwproj` converts it into a map.
+- `F5` (Test) opens the map in the engine: `build\motor3d.exe --map maps\x.mwmap`.
 
-El **editor de proyectos** (`motor3d_editor.exe --projects`, o el botón
-*Proyectos...* del editor de mapas) tiene GUI Win32 con vista previa viva de
-los 5 tipos (arrastrar = girar, rueda = zoom, exportar PPM, duplicar, `.bat`
-con los parámetros del proyecto) y modo CLI:
+The **project editor** (`motor3d_editor.exe --projects`, or the *Proyectos...*
+button in the map editor) has a Win32 GUI with a live preview of all 5 types
+(drag = orbit, wheel = zoom, export PPM, duplicate, `.bat` with the project's
+parameters) and a CLI mode:
 
 ```powershell
 build\motor3d_editor.exe --selftest
@@ -259,548 +258,534 @@ build\motor3d_editor.exe --validate projects\mi_pueblo.mwproj
 build\motor3d_editor.exe --render projects\mi_pueblo.mwproj build\mi_pueblo.ppm
 build\motor3d_editor.exe --duplicate mi_pueblo mi_pueblo_2
 build\motor3d_editor.exe --delete mi_pueblo
-build\motor3d_editor.exe maps\mi_mapa.mwmap            # abre un mapa
-build\motor3d_editor.exe --map-export-examples maps     # escribe los ejemplos
+build\motor3d_editor.exe maps\mi_mapa.mwmap            # open a map
+build\motor3d_editor.exe --map-export-examples maps     # write the example maps
 build\motor3d_editor.exe --map-validate maps\mi_mapa.mwmap
 build\motor3d_editor.exe --map-render maps\mi_mapa.mwmap build\mapa.ppm [x z yaw [pitch]]
-build\motor3d_editor.exe --gui-test build\gui.bmp       # prueba de interfaz
+build\motor3d_editor.exe --gui-test build\gui.bmp       # UI test
 ```
 
-La **versión de escritorio usa aceleración por hardware** por defecto:
-OpenGL 3.3 con shaders, instancing y stencil. Las casas del poblado se dibujan
-con `glDrawArraysInstanced`, y los interiores/mazmorras usan el recorte por
-regiones con stencil del backend GL. `--renderer sw` queda para validar el
-rasterizador de referencia o equipos sin contexto.
+The **desktop build uses hardware acceleration** by default: OpenGL 3.3 with
+shaders, instancing, and stencil. Town houses are drawn with
+`glDrawArraysInstanced`, and interiors/dungeons use the GL backend's
+stencil-based region clipping. `--renderer sw` remains available for validating
+the reference rasterizer or running on machines without a GL context.
 
-La escena 3 es una galería: carga todos los modelos de `assets/models` con
-textura (`demo.mdl`, `trooper.mdl`, `br_ambulance.mdl`) y los reparte sobre una
-rejilla. La escena 4 es el mundo vivo: carga además `assets/models/world/*.mdl`
-(casa, coche, avión, barco) y usa `trooper`/`ambulancia` como peatones y
-furgonetas. El tamaño de la arena de modelos es 1,5 MB en escritorio (96 KB en
-MS-DOS, donde solo se carga `DEMO.MDL`). La escena 5 es el mundo streaming:
-terreno procedural de 64 u por chunk, árboles y rocas billboard, cofres, NPCs
-con diálogo, enemigos persistentes, un poblado con casas y vecinos con rutina
-diaria, una posada interior y una mazmorra de dos plantas con jefe, automapa,
-viaje rápido, misión, diario, combate e inventario; no necesita ningún asset
-externo salvo el modelo de casa. Las coordenadas del HUD son
-globales de 64 bits y el origen se rebasea en cada frontera de chunk.
+Scene 3 is a gallery: it loads all textured models in `assets/models`
+(`demo.mdl`, `trooper.mdl`, `br_ambulance.mdl`) and lays them out on a grid.
+Scene 4 is the living world: it also loads `assets/models/world/*.mdl` (house,
+car, airplane, boat) and uses `trooper`/`ambulance` as pedestrians and vans.
+The model arena size is 1.5 MB on desktop (96 KB on MS-DOS, where only
+`DEMO.MDL` is loaded). Scene 5 is the streaming world: procedural terrain of
+64 u per chunk, billboard trees and rocks, chests, NPCs with dialogue,
+persistent enemies, a town with houses and villagers on daily routines, an inn
+interior, and a two-floor dungeon with a boss, automap, fast travel, quest,
+journal, combat, and inventory; it requires no external assets except the house
+model. HUD coordinates are 64-bit global coordinates, and the origin is rebased
+at every chunk boundary.
 
-### Formatos 3D y texturas (conversor de PC)
+### 3D Formats and Textures (PC Converter)
 
-El runtime solo lee binario `MDL3` y texturas `MWTX`. La conversión se hace
+The runtime only reads `MDL3` binaries and `MWTX` textures. Conversion is done
 offline:
 
 ```powershell
-mingw32-make models        # demo + trooper + ambulancia + mundo vivo + texturas
-mingw32-make convtest      # pruebas con OBJ/glTF/GLB/MD2/MD3/IQM sintéticos
+mingw32-make models        # demo + trooper + ambulance + living world + textures
+mingw32-make convtest      # tests with synthetic OBJ/glTF/GLB/MD2/MD3/IQM
 python tools/mw_conv.py mi_modelo.glb -o assets/models/mi_modelo.mdl --tex 11
 python tools/mw_conv.py personaje.md2 --scale 0.0254 --anim Walk --tex 12 --tex-size 128
 python tools/mw_texgen.py textura.jpg -o assets/models/textura.mwtex --size 128
 python tools/mw_conv.py arma.md3 --tex-map assets/models/arma/textures.json
 ```
 
-`mw_texgen.py` reduce la imagen y la cuantiza a la paleta fija del motor; genera
-un índice 8bpp que usan tanto el rasterizador software como el backend OpenGL
-(este lo sube como RGBA). Para MD3 con varios materiales, `--tex-map` recibe un
-JSON `{ "nombre_sin_extension": indice_textura }` y el conversor marca cada
-triángulo con su textura (flag `4` + byte `pad`). El detalle completo está en
-[`docs/FORMATOS_3D.md`](docs/FORMATOS_3D.md).
+`mw_texgen.py` downscales the image and quantizes it to the engine's fixed
+palette, producing an 8bpp indexed texture used by both the software rasterizer
+and the OpenGL backend (which uploads it as RGBA). For MD3 files with multiple
+materials, `--tex-map` takes a JSON `{ "name_without_extension": texture_index }`
+and the converter tags each triangle with its texture (flag `4` + `pad` byte).
+Full details are in [`docs/FORMATOS_3D.md`](docs/FORMATOS_3D.md).
 
-### MS-DOS (DJGPP 32 bits)
+### MS-DOS (DJGPP 32-bit)
 
 ```powershell
 powershell -File scripts/build_dos.ps1
 
-# Resultado:
-#   build/dos/MW3D.EXE       -> demo interactiva (VGA 13h)
-#   build/dos/MW3DSHOT.EXE   -> autotest, escribe SHOT.PPM y sale
-#   build/dos/CWSDPMI.EXE    -> host DPMI
-#   build/dos/MW3D.conf      -> plantilla DOSBox / DOSBox Pure
-#   build/dos/PLANETA.conf   -> arranque directo en el sistema planetario
-#   build/dos/FLIGHT.conf    -> autotest de vuelo, escribe FLIGHT.PPM
-#   build/dos/DEMO.MDL       -> modelo MDL3 de la escena 3
+# Output:
+#   build/dos/MW3D.EXE       -> interactive demo (VGA 13h)
+#   build/dos/MW3DSHOT.EXE   -> selftest, writes SHOT.PPM and exits
+#   build/dos/CWSDPMI.EXE    -> DPMI host
+#   build/dos/MW3D.conf      -> DOSBox / DOSBox Pure template
+#   build/dos/PLANETA.conf   -> boot straight into the planetary system
+#   build/dos/FLIGHT.conf    -> flight selftest, writes FLIGHT.PPM
+#   build/dos/DEMO.MDL       -> MDL3 model for scene 3
 ```
 
-En DOSBox / DOSBox Pure: cargar `build/dos/MW3D.conf` (el `autoexec` monta la
-carpeta como `C:` y arranca `MW3D.EXE`). También se puede lanzar el `.EXE`
-directamente en DOS real; el stub de DJGPP carga `CWSDPMI.EXE` si está junto
-al ejecutable (o se arranca `CWSDPMI` antes). Para arrancar en el planeta:
+In DOSBox / DOSBox Pure: load `build/dos/MW3D.conf` (`autoexec` mounts the
+folder as `C:` and launches `MW3D.EXE`). You can also run the `.EXE` directly
+on real DOS; the DJGPP stub loads `CWSDPMI.EXE` if it sits next to the
+executable (or run `CWSDPMI` beforehand). To start on the planet:
 
 ```powershell
-# editar MW3D.conf o desde el prompt de DOS
+# edit MW3D.conf or run from the DOS prompt
 C> MW3D.EXE -scene 2
 ```
 
-> `mount C .` toma el directorio de trabajo del proceso. Si lanzas RetroArch a
-> mano, entra primero en `build/dos` (o usa `scripts/build_dos.ps1` y el
-> `autoexec` del `.conf`):
+> `mount C .` uses the process working directory. If you launch RetroArch
+> manually, `cd` into `build/dos` first (or use `scripts/build_dos.ps1` and the
+> `.conf` `autoexec`):
 >
 > ```powershell
 > cd D:\proyectos\motor3D\build\dos
 > C:\RetroArch-Win64\retroarch.exe -L C:\RetroArch-Win64\cores\dosbox_pure_libretro.dll MW3D.conf
 > ```
 >
-> `MW3DSHOT.conf` hace lo mismo con `MW3DSHOT.EXE`, que escribe `SHOT.PPM` y
-> sale: sirve como prueba automática del render DOS. `FLIGHT.conf` arranca ese
-> autotest en la escena 2, entra en vuelo, sube y mira hacia abajo durante 80
-> frames y escribe `FLIGHT.PPM` (usado para `docs/img/14_dos_vuelo.png`).
+> `MW3DSHOT.conf` does the same with `MW3DSHOT.EXE`, which writes `SHOT.PPM`
+> and exits: it serves as an automated test of the DOS renderer. `FLIGHT.conf`
+> launches that selftest in scene 2, enters flight, climbs, and looks down for
+> 80 frames, writing `FLIGHT.PPM` (used for `docs/img/14_dos_vuelo.png`).
 
 ### PlayStation 1 (PSn00bSDK)
 
 ```powershell
 mingw32-make -f Makefile.ps1
-# Resultado: build/ps1/motor3d.exe (PS-EXE)
+# Output: build/ps1/motor3d.exe (PS-EXE)
 ```
 
-El primer hito de PS1 reutiliza el rasterizador software del motor y sube el
-framebuffer 8bpp a VRAM como imagen 15bpp con doble buffer; el mando se mapea
-a `mw_input`. El backend de archivos usa la BIOS (`open/read/lseek/close`)
-para CD-ROM y memory card. El backend GPU con ordering table, el guardado
-completo en memory card y el audio SPU están pendientes. Se puede sobreescribir
-la ruta del SDK con `PSXSDK=...`.
+The first PS1 milestone reuses the engine's software rasterizer and uploads the
+8bpp framebuffer to VRAM as a double-buffered 15bpp image; the controller maps
+to `mw_input`. The file backend uses BIOS calls (`open/read/lseek/close`) for
+CD-ROM and memory card. The ordering-table GPU backend, full memory card
+saving, and SPU audio are still pending. The SDK path can be overridden with
+`PSXSDK=...`.
 
-### Pruebas
+### Tests
 
 ```powershell
-mingw32-make test          # selftest + modelo + fuzz + vuelta + caché + sistema + vuelo + stream + rpg + audio + town + dungeon
-mingw32-make tests         # quad/habitacion/paleta -> build/shots/test_*.ppm
-mingw32-make convtest      # conversor: OBJ/glTF/GLB/MD2/MD3/IQM -> MDL3
-mingw32-make gltest        # captura de la galería con el backend OpenGL
-mingw32-make bench         # linea base de rendimiento + regresion de hashes
-mingw32-make editor        # editor de proyectos (GUI Win32 + modo CLI)
-mingw32-make editortest    # autotest del editor: 5 previews reales, parser, args, PPM
-powershell -File scripts/ci.ps1   # build + tests + regresion + paridad SW/GL + build DOS
-powershell -File scripts/parity.ps1 -Report   # paridad SW vs OpenGL sin fallar
+mingw32-make test          # selftest + model + fuzz + lap + cache + system + flight + stream + rpg + audio + town + dungeon
+mingw32-make tests         # quad/room/palette -> build/shots/test_*.ppm
+mingw32-make convtest      # converter: OBJ/glTF/GLB/MD2/MD3/IQM -> MDL3
+mingw32-make gltest        # gallery capture with the OpenGL backend
+mingw32-make bench         # performance baseline + hash regression
+mingw32-make editor        # project editor (Win32 GUI + CLI mode)
+mingw32-make editortest    # editor selftest: 5 real previews, parser, args, PPM
+powershell -File scripts/ci.ps1   # build + tests + regression + SW/GL parity + DOS build
+powershell -File scripts/parity.ps1 -Report   # SW vs OpenGL parity without failing
 ```
 
-`scripts/parity.ps1` captura las escenas 0, 2, 3, 4 y 5 con `--renderer sw` y
-`--renderer gl` (`--fixedstep`, mismos frames), quita el HUD, reduce 4×4 para
-anular el tramado de 8 bpp y compara con `tools/parity_check.py`. Imágenes y
-diferencias quedan en `build/parity/` (`tools/ppm_strip_png.py` las une en un
-PNG). Necesita ventana y OpenGL; en un equipo sin GPU usa `ci.ps1 -SkipParity`.
+`scripts/parity.ps1` captures scenes 0, 2, 3, 4, and 5 with `--renderer sw` and
+`--renderer gl` (`--fixedstep`, same frames), strips the HUD, downscales 4×4 to
+cancel out 8 bpp dithering, and compares with `tools/parity_check.py`. Images
+and diffs go to `build/parity/` (`tools/ppm_strip_png.py` joins them into a
+PNG). It requires a window and OpenGL; on a machine without a GPU use
+`ci.ps1 -SkipParity`.
 
-El agua sigue el mismo modelo en los dos backends: el rasterizador software la
-difiere (`mw_render_set_defer` / `mw_render_end`) y la dibuja tras la geometría
-opaca con mezcla por tramado 50 %; el shader de agua de OpenGL usa la misma
-textura de paleta × `shade`, alfa 0,5 y niebla por vértice. Bajo el agua GL
-conserva su sombreado propio.
+Water follows the same model on both backends: the software rasterizer defers
+it (`mw_render_set_defer` / `mw_render_end`) and draws it after opaque geometry
+with 50% dithered blending; the OpenGL water shader uses the same palette
+texture × `shade`, 0.5 alpha, and per-vertex fog. Underwater, GL keeps its own
+shading.
 
-El autotest cubre: aritmética 16.16, redondeo simétrico (`fx_round` negativo),
-raíces y distancias largas (>181 u) en 2D/3D y normalización, identidades
-trigonométricas, arena estática, ruido determinista, generación de mundo,
-intersección de regiones convexas (portales), matrices, proyección sin
-desbordamiento de geometría lejana y renderizado de un planeta de radio 150.
-El **planet test** simula 6470 frames
-caminando y corriendo: verifica que se cruza una vuelta completa
-(`laps=1`) y que se regresa al inicio (`home < 5 u`). El **cache test**
-renderiza varios frames en el planeta y comprueba que hay aciertos de caché.
-El **flight test** despega, inicia el descenso y simula la transición completa
-hasta volver al modo a pie con el planeta destino activo. El **rpg test**
-prueba botín, niveles, pociones, muerte, reaparición y serialización. El
-**audio test** verifica eventos, mute, sink y descarte de efectos inválidos. El
-**town test** comprueba el poblado determinista, las puertas, la entrada a un
-edificio, la salida y el guardado dentro. El **dungeon test** comprueba el
-layout modular, los portales, la colisión, los cofres, los enemigos, las
-puertas con llave, las trampas, la serialización de estado y el guardado dentro
-de la mazmorra. El **stream test** carga la ventana de
-chunks, viaja 10.000 unidades, rebasea el origen un millón de chunks, comprueba
-la continuidad del terreno global, recoge objetos, habla con NPCs, derrota
-enemigos, verifica que todo persiste al descargar y volver, prueba el viaje
-rápido y valida el guardado v3 con bloque extra y CRC. El **stream flow** usa la
-escena 5 real: baliza con `G`, compra en diálogo con clic de ratón, guardado con
-`F5`, viaje rápido con `T`, teletransporte y carga con `F9`, comprobando posición
-global y estado RPG.
+The selftest covers: 16.16 arithmetic, symmetric rounding (negative `fx_round`),
+square roots and long distances (>181 u) in 2D/3D and normalization,
+trigonometric identities, static arena, deterministic noise, world generation,
+convex region intersection (portals), matrices, overflow-free projection of
+distant geometry, and rendering of a radius-150 planet.
+The **planet test** simulates 6470 frames of walking and running: it verifies
+that a full lap is completed (`laps=1`) and that the player returns to the
+start (`home < 5 u`). The **cache test** renders several frames on the planet
+and verifies cache hits. The **flight test** takes off, starts the descent, and
+simulates the full transition until returning to on-foot mode with the target
+planet active. The **rpg test** tests loot, levels, potions, death, respawn,
+and serialization. The **audio test** verifies events, mute, sink, and
+discarding invalid effects. The **town test** checks the deterministic town,
+doors, entering a building, exiting, and saving inside. The **dungeon test**
+checks the modular layout, portals, collision, chests, enemies, locked doors,
+traps, state serialization, and saving inside the dungeon. The **stream test**
+loads the chunk window, travels 10,000 units, rebases the origin by one million
+chunks, verifies global terrain continuity, collects items, talks to NPCs,
+defeats enemies, confirms everything persists after unloading and returning,
+tests fast travel, and validates the v3 save with extra block and CRC. The
+**stream flow** uses real scene 5: beacon with `G`, buying in dialogue via
+mouse click, saving with `F5`, fast travel with `T`, teleporting, and loading
+with `F9`, checking both global position and RPG state.
 
 ```text
-[rpgtest] estado, botin, niveles, muerte y serializacion
-[rpgtest] OK (0 fallos)
-[audiotest] eventos, mute y sink de audio
-[audiotest] OK (0 fallos)
-[towntest] poblado, puertas, interior y guardado
-[towntest] OK (0 fallos)
-[dungeontest] layout, cofres, enemigos, puertas, llaves, trampas y guardado
-[dungeontest] OK (0 fallos)
+[rpgtest] state, loot, levels, death, and serialization
+[rpgtest] OK (0 failures)
+[audiotest] events, mute, and audio sink
+[audiotest] OK (0 failures)
+[towntest] town, doors, interior, and saving
+[towntest] OK (0 failures)
+[dungeontest] layout, chests, enemies, doors, keys, traps, and saving
+[dungeontest] OK (0 failures)
 PLANET TEST: laps=1 traveled=754 circ=754 home=2
-PLANET TEST: OK (vuelta completa, regreso al inicio)
+PLANET TEST: OK (full lap, returned to start)
 CACHE TEST: hits=287 misses=41
-CACHE TEST: OK (reutiliza parches entre frames)
+CACHE TEST: OK (reuses patches across frames)
 SYSTEM TEST: active 0->1->2 rebases 0->1->2
-SYSTEM TEST: centros activos (0,0,0) (0,0,0) (0,0,0)
-SYSTEM TEST: OK (planeta activo rebasado al origen)
+SYSTEM TEST: active centers (0,0,0) (0,0,0) (0,0,0)
+SYSTEM TEST: OK (active planet rebased to origin)
 FLIGHT TEST: flying=1 landing=1 frames=55 done=1
-FLIGHT TEST: OK (despegue, descenso y aterrizaje)
-[streamtest] mundo grande + streaming + persistencia
-  chunks=36/36 cargas=36 descargas=0 visitados=36
-  tras viaje: chunks=36 cargas=435 descargas=399 visitados=435
+FLIGHT TEST: OK (takeoff, descent, and landing)
+[streamtest] large world + streaming + persistence
+  chunks=36/36 loads=36 unloads=0 visited=36
+  after travel: chunks=36 loads=435 unloads=399 visited=435
   render tri=5870
-[streamtest] OK (0 fallos)
-[streamflow] escena 5: baliza, guardado, viaje y carga
-  guardado en mundo (-192,0), cargado en (-192,0)
-  RPG: oro 10, pociones 3
-[streamflow] OK (guardado/carga de la escena)
+[streamtest] OK (0 failures)
+[streamflow] scene 5: beacon, save, travel, and load
+  saved at world (-192,0), loaded at (-192,0)
+  RPG: gold 10, potions 3
+[streamflow] OK (scene save/load)
 ```
 
-`tests/vgatest.c` es una prueba mínima de VGA Mode 13h + `nearptr` para
-validar el backend DOS en hardware/emulador.
+`tests/vgatest.c` is a minimal VGA Mode 13h + `nearptr` test used to validate
+the DOS backend on hardware/emulator.
 
-## Controles
+## Controls
 
-| Tecla | Acción |
+| Key | Action |
 |---|---|
-| `W A S D` | mover / volar |
-| Flechas | girar y mirar |
-| `Shift` | correr / turbo de vuelo |
-| `Espacio` | saltar (a pie) / aterrizar (en vuelo) |
-| `Q` / `E` | subir / bajar (portales y vuelo) |
-| `F` | entrar en vuelo (a pie) / aterrizar (en vuelo) |
-| `R` | cambiar de planeta activo (solo a pie) |
-| `G` | colocar baliza persistente (mundo streaming) |
-| `H` | interactuar: objeto, NPC, puerta, llave, cofre o salida |
-| `F` | atacar (mundo streaming) |
-| `I` | inventario / estado RPG (mundo streaming) |
-| `J` | diario de misiones (mundo streaming) |
-| `U` | usar poción (mundo streaming) |
-| `1` `2` `3` | opciones de diálogo (mundo streaming) |
-| Ratón | clic en botones de diálogo/inventario y cerrar automapa o diario |
-| `N` | activar / silenciar el audio (el juego arranca en silencio) |
-| `M` | abrir/cerrar automapa (mundo streaming) |
-| `T` | viaje rápido a la baliza más cercana (mundo streaming) |
-| `F5` / `F9` | guardar / cargar partida (mundo streaming) |
-| `Tab` | cambiar de escena (isla → portales → planetas → modelos → mundo vivo → streaming) |
-| `F1` | vuelo libre (escenas planas) |
-| `Esc` | salir (en la escena 5 abre/cierra el menú de pausa) |
+| `W A S D` | move / fly |
+| Arrow keys | turn and look |
+| `Shift` | run / flight turbo |
+| `Space` | jump (on foot) / land (in flight) |
+| `Q` / `E` | move up / down (portals and flight) |
+| `F` | enter flight (on foot) / land (in flight) |
+| `R` | switch active planet (on foot only) |
+| `G` | place persistent beacon (streaming world) |
+| `H` | interact: item, NPC, door, key, chest, or exit |
+| `F` | attack (streaming world) |
+| `I` | inventory / RPG status (streaming world) |
+| `J` | quest journal (streaming world) |
+| `U` | use potion (streaming world) |
+| `1` `2` `3` | dialogue options (streaming world) |
+| Mouse | click dialogue/inventory buttons and close automap or journal |
+| `N` | toggle audio mute (game starts muted) |
+| `M` | open/close automap (streaming world) |
+| `T` | fast travel to the nearest beacon (streaming world) |
+| `F5` / `F9` | save / load game (streaming world) |
+| `Tab` | cycle scenes (island → portals → planets → models → living world → streaming) |
+| `F1` | free flight (flat scenes) |
+| `Esc` | quit (in scene 5, toggles the pause menu) |
 
-En la **galería de modelos** (`Tab` hasta “MODELOS 3D (MDL3)”) se muestran los
-tres modelos con textura sobre una rejilla, girando y animándose. `WASD` y las
-flechas mueven la cámara libre; `Tab` cambia de escena y `Esc` sale.
+In the **model gallery** (`Tab` to “MODELOS 3D (MDL3)”), the three textured
+models are displayed on a grid, rotating and animating. `WASD` and the arrow
+keys move the free camera; `Tab` switches scenes and `Esc` quits.
 
-En el **mundo vivo** (`Tab` hasta “MUNDO VIVO”) la cámara vuela sobre un pueblo
-con carretera en anillo. Los coches/furgonetas recorren la ruta, las personas
-caminan por la acera, los barcos navegan por el mar, el avión da vueltas y el
-volcán emite humo y lava. Si desciendes por debajo del nivel del mar (`Q`/`E`
-o volando), se activa la niebla/tinte subacuático. Los modelos se dibujan con
-**instancing** en OpenGL 3.3 y caen a dibujo por modelo en software/GL1.
+In the **living world** (`Tab` to “MUNDO VIVO”), the camera flies over a town
+with a ring road. Cars/vans drive along the route, people walk along the
+sidewalk, boats sail on the sea, the airplane circles overhead, and the volcano
+emits smoke and lava. Descending below sea level (`Q`/`E` or flying) activates
+the underwater fog/tint. Models are drawn with **instancing** in OpenGL 3.3 and
+fall back to per-model draws on software/GL1.
 
-En el **sistema planetario**: camina con `WASD`, gira con las flechas, `R`
-cambia el planeta activo (y rebasea el origen) y la baliza marca el inicio.
-Al completar la vuelta aparece `¡VUELTA COMPLETA!` y sube el contador. El HUD
-muestra el planeta activo, el progreso, la distancia al inicio y los rebases.
+In the **planetary system**: walk with `WASD`, turn with the arrow keys, `R`
+switches the active planet (and rebases the origin), and the beacon marks the
+start. When you complete a full lap, `¡VUELTA COMPLETA!` appears and the
+counter increments. The HUD shows the active planet, progress, distance to the
+start, and rebase count.
 
-Pulsa `F` para despegar. En vuelo, `WASD` desplaza la nave, `Q`/`E` sube y baja,
-las flechas orientan la nave en 6DOF y `Shift` activa el turbo. El HUD indica
-velocidad, planeta más cercano y altura sobre su superficie. Si la altura es
-menor que 8 u, `Espacio` o `F` inicia el aterrizaje; si no, avisa con
-`ACERQUESE A UN PLANETA`. Durante 0,9 s la cámara interpola posición y base
-(smoothstep), se rebasea el origen al planeta destino y se reaparece a pie.
+Press `F` to take off. In flight, `WASD` moves the ship, `Q`/`E` ascends and
+descends, the arrow keys orient the ship in 6DOF, and `Shift` enables turbo.
+The HUD displays speed, nearest planet, and altitude above its surface. If
+altitude is below 8 u, `Space` or `F` starts landing; otherwise it warns with
+`ACERQUESE A UN PLANETA` (move closer to a planet). Over 0.9 s the camera
+interpolates position and basis (smoothstep), the origin is rebased to the
+target planet, and you respawn on foot.
 
-En el **mundo streaming** (`Tab` hasta “MUNDO STREAMING”) caminas por un
-terreno procedural de miles de unidades. La caché mantiene 36 chunks (9 en
-MS-DOS) alrededor del jugador y va cargando/descargando al avanzar; el HUD
-muestra chunks residentes, cargas, descargas, posición global, chunks visitados,
-balizas y objetos, además de vida, aguante, oro, pociones y arma. `G` coloca una
-baliza, `H` recoge un cofre o abre el diálogo de un NPC, `F` ataca, `I` abre el
-inventario/estado, `U` usa una poción, `M` abre la automapa, `T` viaja a la
-baliza más cercana y `F5`/`F9` guardan y cargan `MW3D.SAV`. El origen se rebasea
-al cruzar cada chunk y la memoria no aumenta al viajar. El jugador empieza en
-una plaza rodeada de casas: `H` junto a una puerta entra en la casa/posada; ya
-dentro, `H` habla con el mercader o sale. Seis vecinos recorren el poblado según
-la hora (casa, mercado, plaza y paseo); el anciano de la plaza ofrece la misión
-del jefe (`1`/`2`/`3` o clic). Cerca de la plaza hay una ruina: `H` entra en una
-mazmorra de dos plantas con cofres, enemigos, trampas, llave, puerta y jefe; la
-escalera de la sala de la llave baja a la cripta. `J` abre el diario de la
-misión y `F5`/`F9` guardan/cargan también el jefe y la planta activa. Guardar
-dentro guarda la posición exterior. Los diálogos, el inventario y el diario
-aceptan clics de ratón en sus botones (con resaltado al pasar el cursor) y la
-automapa se cierra con un clic; `N` silencia efectos y música.
+In the **streaming world** (`Tab` to “MUNDO STREAMING”), you walk across
+procedural terrain spanning thousands of units. The cache keeps 36 chunks (9 on
+MS-DOS) around the player and loads/unloads as you move; the HUD shows resident
+chunks, loads, unloads, global position, visited chunks, beacons, and items, as
+well as health, stamina, gold, potions, and weapon. `G` places a beacon, `H`
+picks up a chest or opens an NPC dialogue, `F` attacks, `I` opens the
+inventory/status, `U` uses a potion, `M` opens the automap, `T` travels to the
+nearest beacon, and `F5`/`F9` save and load `MW3D.SAV`. The origin is rebased
+when crossing each chunk, and memory usage does not grow as you travel. The
+player starts in a plaza surrounded by houses: `H` near a door enters the
+house/inn; once inside, `H` talks to the merchant or exits. Six villagers walk
+around town according to the time of day (home, market, plaza, and stroll);
+the elder in the plaza offers the boss quest (`1`/`2`/`3` or click). Near the
+plaza there is a ruin: `H` enters a two-floor dungeon with chests, enemies,
+traps, key, door, and boss; the staircase in the key room descends to the
+crypt. `J` opens the quest journal, and `F5`/`F9` also save/load the boss and
+active floor. Saving indoors stores the exterior position. Dialogues, the
+inventory, and the journal accept mouse clicks on their buttons (with hover
+highlighting), and clicking closes the automap; `N` mutes SFX and music.
 
-En MS-DOS el teclado se lee con `bioskey()` (sondeo de la BIOS, incluye
-typematic). No se instalan manejadores de IRQ propios: más robusto en DOSBox
-y en hardware real.
+On MS-DOS, the keyboard is read via `bioskey()` (BIOS polling, includes
+typematic repeat). No custom IRQ handlers are installed: this is more robust in
+DOSBox and on real hardware.
 
-## Estructura
+## Project Structure
 
 ```
 motor3D/
 ├── src/
-│   ├── core/            # sin dependencias del sistema
-│   │   ├── mw_fixed.*   # punto fijo 16.16, sqrt, distancias
-│   │   ├── mw_sintab.h  # tabla seno Q15 4096 (generada offline)
+│   ├── core/            # no OS dependencies
+│   │   ├── mw_fixed.*   # 16.16 fixed-point, sqrt, distances
+│   │   ├── mw_sintab.h  # 4096-entry Q15 sine table (generated offline)
 │   │   ├── mw_math.*    # Vec3 / Mat4
-│   │   ├── mw_arena.*   # allocator estático
-│   │   ├── mw_noise.*   # value noise 2D/3D + FBM entero
-│   │   ├── mw_audio.*   # eventos SFX y mute (sink por plataforma)
-│   │   ├── mw_pack.*    # paquete de assets MWPK con RLE/LZSS
-│   │   ├── mw_file.*    # HAL de archivos (stdio / CD / memory card)
-│   │   ├── mw_profile.* # tiempos y contadores del render (--bench)
-│   │   ├── mw_platform.h# deteccion de plataforma y perfil de memoria
-│   │   ├── mw_endian.h  # endianness y lectores little-endian
+│   │   ├── mw_arena.*   # static allocator
+│   │   ├── mw_noise.*   # 2D/3D value noise + integer FBM
+│   │   ├── mw_audio.*   # SFX events and mute (platform sink)
+│   │   ├── mw_pack.*    # MWPK asset pack with RLE/LZSS
+│   │   ├── mw_file.*    # file HAL (stdio / CD / memory card)
+│   │   ├── mw_profile.* # render timings and counters (--bench)
+│   │   ├── mw_platform.h# platform detection and memory profile
+│   │   ├── mw_endian.h  # endianness and little-endian readers
 │   │   └── mw_config.h
-│   ├── render/          # HAL + rasterizador por software 8bpp
-│   │   ├── mw_render.*  # pipeline, recorte, z-buffer, regiones, cielo
-│   │   ├── mw_model.*   # MDL3: carga en arena, keyframes y dibujo
-│   │   ├── mw_palette.* # paleta 256 colores + dithering + LUT de luz
-│   │   ├── mw_texture.* # texturas procedurales (sin assets externos)
-│   │   └── mw_font.*    # fuente 5x7 incluida
+│   ├── render/          # HAL + 8bpp software rasterizer
+│   │   ├── mw_render.*  # pipeline, clipping, z-buffer, regions, sky
+│   │   ├── mw_model.*   # MDL3: arena loading, keyframes, and drawing
+│   │   ├── mw_palette.* # 256-color palette + dithering + light LUT
+│   │   ├── mw_texture.* # procedural textures (no external assets)
+│   │   └── mw_font.*    # built-in 5x7 font
 │   ├── world/
-│   │   ├── mw_terrain.* # celdas, chunks, rampas, mar, billboards
-│   │   ├── mw_portal.*  # sectores, portales, recorrido recursivo
-│   │   ├── mw_planet.*  # quadtree cubo-esfera, terreno 3D, baliza
-│   │   ├── mw_system.*  # 3 planetas + origen flotante
-│   │   ├── mw_living.*  # pueblo, tráfico, mar, volcán y rutas
-│   │   └── mw_stream.*  # mundo grande, caché LRU, persistencia y guardado
+│   │   ├── mw_terrain.* # cells, chunks, ramps, sea, billboards
+│   │   ├── mw_portal.*  # sectors, portals, recursive traversal
+│   │   ├── mw_planet.*  # cube-sphere quadtree, 3D terrain, beacon
+│   │   ├── mw_system.*  # 3 planets + floating origin
+│   │   ├── mw_living.*  # town, traffic, sea, volcano, and routes
+│   │   └── mw_stream.*  # large world, LRU cache, persistence, and saving
 │   ├── game/
-│   │   ├── mw_app.*     # demos, cámara, HUD
-│   │   ├── mw_particles.* # humo/lava billboard
-│   │   ├── mw_physics.* # gravedad, salto, altura bilineal
-│   │   ├── mw_planet_player.* # caminar sobre esfera (transporte paralelo)
-│   │   ├── mw_rpg.*     # stats, inventario, botín, diálogo, niveles
-│   │   ├── mw_town.*    # poblado determinista y puertas
-│   │   ├── mw_interior.* # posada/casa por sectores y portales
-│   │   ├── mw_dungeon.* # mazmorra modular por salas/portales
-│   │   ├── mw_script.*  # VM de bytecode para triggers/eventos
-│   │   ├── mw_nav.*     # rejilla A* para NPCs
-│   │   ├── mw_weather.* # lluvia/nieve por billboards
-│   │   ├── mw_entity.*  # pool estático + billboards
-│   │   └── mw_input.*   # acciones abstractas
+│   │   ├── mw_app.*     # demos, camera, HUD
+│   │   ├── mw_particles.* # billboard smoke/lava
+│   │   ├── mw_physics.* # gravity, jump, bilinear height
+│   │   ├── mw_planet_player.* # walking on a sphere (parallel transport)
+│   │   ├── mw_rpg.*     # stats, inventory, loot, dialogue, levels
+│   │   ├── mw_town.*    # deterministic town and doors
+│   │   ├── mw_interior.* # sector/portal inn and house
+│   │   ├── mw_dungeon.* # modular room/portal dungeon
+│   │   ├── mw_script.*  # bytecode VM for triggers/events
+│   │   ├── mw_nav.*     # A* grid for NPCs
+│   │   ├── mw_weather.* # billboard rain/snow
+│   │   ├── mw_entity.*  # static pool + billboards
+│   │   └── mw_input.*   # abstract actions
 │   └── platform/
-│       ├── win32/       # ventana Win32 + OpenGL (WGL) + audio winmm
-│       ├── dos/         # VGA 13h, paleta DAC, BIOS keyboard, uclock
-│       ├── ps1/         # PSn00bSDK: GPU/pad, archivos BIOS
-│       ├── editor/      # editor de proyectos Win32
-│       └── headless/    # render a PPM + autotest
-├── assets/models/       # demo + trooper + ambulancia + world/ (casas, coches...)
-├── dist/dos/            # plantillas de ejecución DOS
+│       ├── win32/       # Win32 window + OpenGL (WGL) + winmm audio
+│       ├── dos/         # VGA 13h, DAC palette, BIOS keyboard, uclock
+│       ├── ps1/         # PSn00bSDK: GPU/pad, BIOS files
+│       ├── editor/      # Win32 project editor
+│       └── headless/    # PPM rendering + selftest
+├── assets/models/       # demo + trooper + ambulance + world/ (houses, cars...)
+├── dist/dos/            # DOS runtime templates
 ├── docs/
-│   ├── CAPACIDADES.md   # catálogo completo de funciones y controles
-│   ├── ARQUITECTURA.md  # diseño detallado y guía de port
-│   ├── FORMATOS_3D.md   # pipeline MDL3, MWTX y conversor de formatos
-│   ├── STREAMING.md     # mundo grande, caché de chunks y guardado
-│   ├── RPG.md           # stats, botín, diálogo, combate y guardado RPG
-│   ├── ASENTAMIENTOS.md # poblados, casas, puertas e interiores
-│   ├── MAZMORRAS.md     # mazmorra modular, portales y cofres
-│   └── img/             # capturas
-├── scripts/             # builds y capturas
-├── tools/               # mw_conv, mw_texgen, gen_world_models y pruebas
-├── tests/               # test del rasterizador, VGA, trigonometria, analizador PPM
+│   ├── CAPACIDADES.md   # full catalog of features and controls
+│   ├── ARQUITECTURA.md  # detailed design and porting guide
+│   ├── FORMATOS_3D.md   # MDL3/MWTX pipeline and format converter
+│   ├── STREAMING.md     # large world, chunk cache, and saving
+│   ├── RPG.md           # stats, loot, dialogue, combat, and RPG saving
+│   ├── ASENTAMIENTOS.md # towns, houses, doors, and interiors
+│   ├── MAZMORRAS.md     # modular dungeon, portals, and chests
+│   └── img/             # screenshots
+├── scripts/             # builds and captures
+├── tools/               # mw_conv, mw_texgen, gen_world_models, and tests
+├── tests/               # rasterizer, VGA, trig, and PPM analyzer tests
 ├── Makefile             # Windows x64
 └── Makefile.dos         # MS-DOS (DJGPP)
 ```
 
-## Rasgos técnicos
+## Technical Features
 
-- **C99 puro**, sin dependencias externas en el núcleo (solo `stdint.h`).
-- **Punto fijo 16.16** en todo el runtime; enteros de 64 bits para productos
-  intermedios. Sin `float` ni `double` en el motor.
-- **Ángulos de 4096 unidades/vuelta**, tabla seno Q15 de 4096 pasos generada
-  offline y guardada en ROM (8 KB): sin inicialización en runtime ni FPU.
-- **Rasterizador por software** con:
-  - mapeado de texturas **afín** (wobble PS1 intencionado),
-  - **z-buffer 1/z** de 16 bits,
-  - **sombreado Gouraud** por vértice (4 bits),
-  - **niebla por dithering ordenado 8×8**,
-  - recorte de frustum y recorte **convexo en pantalla**,
-  - billboards con color-key.
-- **Paleta de 256 colores** generada en runtime, 14 rampas × 16 sombras.
-- **Mundo de celdas** de 32×32 por chunk, 4 alturas por celda (rampas),
-  agua animada por UV, scatter determinista de vegetación.
-- **Sectores + portales** con intersección de regiones convexas y
-  recursión limitada; las paredes se parten alrededor de las aberturas.
-- **Sistema de planetas con origen flotante**: tres cuerpos en posiciones
-  relativas; el activo se mantiene en (0,0,0) y al cambiar con `R` se rebasea
-  todo el sistema. La caché de parches está indexada por cuerpo; los planetas
-  lejanos se dibujan con LOD grueso y sin props/niebla.
-- **Vuelo libre y aterrizaje**: `F` despega con una base 6DOF (posición,
-  forward y up independientes), `WASD` + `Q/E` desplazan, las flechas orientan
-  y `Shift` da turbo. `flight_nearest` calcula altura y planeta más cercano;
-  si hay menos de 8 u, `Espacio`/`F` inicia un descenso de 0,9 s con smoothstep
-  que rebasea el origen al destino y devuelve el control a pie.
-- **Mini planetas esféricos con LOD procedural**: 6 caras de cubo-esfera
-  recorridas como quadtree (el equivalente esférico de un octree, ya que el
-  mundo es una superficie); las hojas generan rejillas con ruido 3D, crestas
-  de montaña, cráteres con pico central, normales reales para el sombreado y
-  un mar esférico, y se
-  guardan en una **caché LRU de 384 parches** (~240 KB en escritorio, 192/~120 KB
-  en DOS) reutilizada entre
-  frames. **No hay malla persistente**: la RAM es constante aunque el planeta
-  crezca. Cámara con base local, jugador que transporta su dirección en
-  paralelo, cielo estrellado, sol y **niebla automática desde el horizonte**
-  que oculta los cambios de LOD y define la distancia de corte (no se procesan
-  parches más lejanos).
-- **Cargador de modelos MDL3**: binario crudo con cabecera validada, vértices
-  `int16` cuantizados, UV por triángulo en 1/16 de texel, AABB por frame y
-  animación por keyframes. Se lee con una sola `fread` en `mw_arena` y se dibuja
-  con `mw_render_tri` sin copias ni `malloc`. El conversor de PC importa glTF
-  2.0/GLB, OBJ, MD2, MD3 e IQM (incluido skinning glTF/IQM).
-- **Mundo grande con streaming** (`mw_stream`): terreno procedural
-  determinista de 64 unidades por chunk, cache LRU de 36 slots (9 en DOS) con
-  carga incremental (`MW_STREAM_LOAD_BUDGET` chunks/frame), prefetch cuando hay
-  huecos y LOD de terreno a partir de 40 unidades (quads de 2×2 celdas) con
-  faldones en los bordes de chunk. La altura se cuantiza a 8.8 dentro del chunk,
-  de modo que descargar y regenerar produce exactamente el mismo terreno.
-  Posiciones globales en **s64 16.16** (`mw_worldpos`) y ruido de 64 bits: el
-  origen se rebasea al cruzar cada chunk y el mundo no tiene el límite de
-  ±32.000 u de `fx`. Cofres, NPCs y enemigos deterministas por chunk, con
-  máscaras persistentes de recogido/saludado/derrotado. Los chunks visitados,
-  balizas, objetos, NPCs y enemigos viven en una tabla de 1.024 registros (256
-  en DOS); el guardado v3 es little-endian campo a campo, con CRC FNV-1a y
-  bloque extra (RPG + mazmorra). Memoria fija: ~529 KB de caché en escritorio
-  (~132 KB en DOS) más 64 KB / 16 KB de registros.
-- **Vertical slice RPG** (`mw_rpg`): vida, aguante, oro, pociones, arma,
-  XP/niveles, botín determinista, diálogo con 4 tipos de NPC, enemigos
-  persistentes, combate cuerpo a cuerpo y reaparición en baliza. El estado se
-  serializa en 40 bytes y viaja como bloque extra del guardado v3; el CRC cubre
-  registros y extra (incluido el bloque de mazmorra de 48 bytes).
-- **Poblados e interiores** (`mw_town`, `mw_interior`): pueblo determinista de
-  7 casas en anillo alrededor de la plaza, posiciones globales s64, modelos
-  MDL3 de casa, colisión por edificio y puertas transitables. El interior es una
-  habitación por sectores/portales con mercader, salida con `H` y guardado que
-  usa la pose exterior.
-- **Mazmorras modulares** (`mw_dungeon`): layout determinista de 5–7 salas en
-  rejilla 3×3, pasillos y portales, colisión por rectángulos transitables,
-  cofres, enemigos interiores, trampas de pinchos y una puerta cerrada con
-  llave. Cofres, enemigos, puertas, llaves y trampas se serializan en un bloque
-  extra de 48 bytes; guardar dentro usa la pose exterior.
-- **Subdivisión de polígonos** en parches de 2×2 unidades para controlar el
-  warp afín (necesario en interiores grandes).
-- **Sin `malloc` en runtime**: pools y buffers estáticos; arena disponible
-  para streaming de niveles.
-- **Backend de hardware en escritorio**: OpenGL 3.3 compatibility vía WGL.
-  `mw_render` expone un vtable (`mw_render_set_backend`) y el backend dibuja
-  los mismos triángulos/billboards, aplica las regiones de portal con
-  **stencil** y compone el HUD 8bpp como overlay con transparencia.
-- **Instancing y shaders**: los modelos MDL3 se dibujan con VBOs y
-  `glDrawArraysInstanced` (matriz por instancia); las animaciones se agrupan
-  por frame. Un **shader de agua** anima UVs, mezcla profundidad/superficie y
-  aplica niebla; al bajar del nivel del mar se activa el **modo subacuático**
-  (fog y overlay). Todo cae a fixed-function/software si no hay GL 3.3.
-- **Particulas**: pool estático de humo/lava con billboards, gravedad y
-  emisión desde el volcán del mundo vivo.
-- **Mundo vivo**: pueblo con carretera en anillo, casas, coches, personas,
-  barcos, avión y volcán; los modelos están en `assets/models/world/` y se
-  generan con `tools/gen_world_models.py`.
-- **Planetas mayores**: radios 120/90/150 en escritorio y caché LRU de 384
-  parches; en DOS se mantienen 30/24/34 y 192 para conservar memoria.
-- **HAL** `mw_render.h` preparado para mapear a OT de PS1, PowerVR/GLdc en
-  Dreamcast, RDP de N64 o VDP1 de Saturn.
+- **Pure C99**, no external dependencies in the core (only `stdint.h`).
+- **16.16 fixed-point** throughout the runtime; 64-bit integers for
+  intermediate products. No `float` or `double` in the engine.
+- **4096-unit full-circle angles**, 4096-step Q15 sine table generated offline
+  and stored in ROM (8 KB): no runtime initialization or FPU required.
+- **Software rasterizer** with:
+  - **affine** texture mapping (intentional PS1-style wobble),
+  - 16-bit **1/z z-buffer**,
+  - per-vertex **Gouraud shading** (4-bit),
+  - **8×8 ordered-dithering fog**,
+  - frustum clipping and **convex screen-space clipping**,
+  - color-key billboards.
+- **256-color palette** generated at runtime, 14 ramps × 16 shades.
+- **Cell-based world** of 32×32 cells per chunk, 4 heights per cell (ramps),
+  UV-animated water, deterministic vegetation scatter.
+- **Sectors + portals** with convex region intersection and bounded recursion;
+  walls are split around openings.
+- **Planet system with floating origin**: three bodies at relative positions;
+  the active one stays at (0,0,0) and switching with `R` rebases the entire
+  system. The patch cache is indexed per body; distant planets render with
+  coarse LOD and without props or fog.
+- **Free flight and landing**: `F` takes off with a 6DOF basis (independent
+  position, forward, and up), `WASD` + `Q/E` translate, arrow keys orient, and
+  `Shift` engages turbo. `flight_nearest` computes altitude and the nearest
+  planet; if within 8 u, `Space`/`F` starts a 0.9 s smoothstep descent that
+  rebases the origin to the destination and returns control on foot.
+- **Spherical mini-planets with procedural LOD**: 6 cube-sphere faces traversed
+  as a quadtree (the spherical equivalent of an octree, since the world is a
+  surface); leaves generate grids with 3D noise, mountain ridges, craters with
+  a central peak, real normals for shading, and a spherical sea, stored in a
+  **384-patch LRU cache** (~240 KB on desktop, 192/~120 KB on DOS) reused
+  across frames. **No persistent mesh**: RAM stays constant even as the planet
+  grows. Camera uses a local basis, the player parallel-transports their
+  heading, starry sky, sun, and **automatic horizon fog** that hides LOD
+  transitions and defines the cutoff distance (patches beyond it are skipped).
+- **MDL3 model loader**: raw binary with validated header, quantized `int16`
+  vertices, per-triangle UVs at 1/16 texel, per-frame AABB, and keyframe
+  animation. Loaded in a single `fread` into `mw_arena` and drawn with
+  `mw_render_tri` with no copies or `malloc`. The PC converter imports glTF
+  2.0/GLB, OBJ, MD2, MD3, and IQM (including glTF/IQM skinning).
+- **Large streaming world** (`mw_stream`): deterministic procedural terrain of
+  64 units per chunk, 36-slot LRU cache (9 on DOS) with incremental loading
+  (`MW_STREAM_LOAD_BUDGET` chunks/frame), prefetching when slots are available,
+  and terrain LOD starting at 40 units (2×2-cell quads) with skirts at chunk
+  edges. Height is quantized to 8.8 inside the chunk so unloading and
+  regenerating yields the exact same terrain. Global positions use **s64 16.16**
+  (`mw_worldpos`) and 64-bit noise: the origin is rebased whenever crossing a
+  chunk, removing the ±32,000 u limit of `fx`. Deterministic chests, NPCs, and
+  enemies per chunk with persistent collected/greeted/defeated bitmasks.
+  Visited chunks, beacons, items, NPCs, and enemies live in a table of 1,024
+  records (256 on DOS); the v3 save file is little-endian field by field, with
+  an FNV-1a CRC and extra block (RPG + dungeon). Fixed memory: ~529 KB cache on
+  desktop (~132 KB on DOS) plus 64 KB / 16 KB for records.
+- **RPG vertical slice** (`mw_rpg`): health, stamina, gold, potions, weapon,
+  XP/levels, deterministic loot, dialogue with 4 NPC types, persistent enemies,
+  melee combat, and beacon respawn. State serializes into 40 bytes and travels
+  as an extra block in the v3 save file; the CRC covers records and extra data
+  (including the 48-byte dungeon block).
+- **Towns and interiors** (`mw_town`, `mw_interior`): deterministic town of 7
+  houses in a ring around the plaza, global s64 positions, house MDL3 models,
+  per-building collision, and walkable doors. The interior is a single room
+  using sectors/portals with a merchant, exit via `H`, and saving that stores
+  the exterior pose.
+- **Modular dungeons** (`mw_dungeon`): deterministic layout of 5–7 rooms on a
+  3×3 grid, corridors and portals, walkable-rectangle collision, chests, indoor
+  enemies, spike traps, and a locked door with a key. Chests, enemies, doors,
+  keys, and traps serialize into a 48-byte extra block; saving indoors stores
+  the exterior pose.
+- **Polygon subdivision** into 2×2-unit patches to control affine texture
+  warping (necessary in large interiors).
+- **No `malloc` at runtime**: static pools and buffers; an arena is available
+  for level streaming.
+- **Desktop hardware backend**: OpenGL 3.3 compatibility via WGL. `mw_render`
+  exposes a vtable (`mw_render_set_backend`) and the backend draws the same
+  triangles/billboards, applies portal regions via **stencil**, and composites
+  the 8bpp HUD as a transparent overlay.
+- **Instancing and shaders**: MDL3 models are drawn with VBOs and
+  `glDrawArraysInstanced` (per-instance matrix); animations are grouped by
+  frame. A **water shader** animates UVs, blends depth/surface, and applies fog;
+  descending below sea level activates **underwater mode** (fog and overlay).
+  Everything falls back to fixed-function/software if GL 3.3 is unavailable.
+- **Particles**: static pool of smoke/lava billboards with gravity, emitted
+  from the living world's volcano.
+- **Living world**: town with a ring road, houses, cars, people, boats,
+  airplane, and volcano; models live in `assets/models/world/` and are
+  generated by `tools/gen_world_models.py`.
+- **Larger planets**: radii 120/90/150 on desktop and a 384-patch LRU cache; on
+  DOS, 30/24/34 and 192 are kept to save memory.
+- **HAL** `mw_render.h` ready to map to PS1 OT, PowerVR/GLdc on Dreamcast, N64
+  RDP, or Saturn VDP1.
 
-## Rendimiento medido
+## Measured Performance
 
-A 320×200, 8 bpp:
+At 320×200, 8 bpp:
 
-| Escena / entorno | FPS |
+| Scene / environment | FPS |
 |---|---|
-| Isla procedural, Windows x64 (blit GDI x3) | ~53 |
-| Sistema planetario, Windows x64 (quadtree + niebla + caché) | ~53 |
-| Galería de modelos, Windows x64 + OpenGL | ~53 |
-| Isla procedural, Windows x64 + OpenGL | ~53 |
-| Mundo vivo, Windows x64 + OpenGL 3.3 (instancing/agua) | ~53 |
-| Mundo vivo, rasterizador software 320x200 | ~54 |
-| Mundo streaming, Windows x64 + software (≈4-11k triángulos) | ~53 |
-| Isla procedural, DOSBox Pure `cycles=max` | ~40–53 |
-| Sistema planetario, DOSBox Pure `cycles=max` (con caché) | ~32 |
+| Procedural island, Windows x64 (GDI blit x3) | ~53 |
+| Planetary system, Windows x64 (quadtree + fog + cache) | ~53 |
+| Model gallery, Windows x64 + OpenGL | ~53 |
+| Procedural island, Windows x64 + OpenGL | ~53 |
+| Living world, Windows x64 + OpenGL 3.3 (instancing/water) | ~53 |
+| Living world, software rasterizer 320x200 | ~54 |
+| Streaming world, Windows x64 + software (≈4-11k triangles) | ~53 |
+| Procedural island, DOSBox Pure `cycles=max` | ~40–53 |
+| Planetary system, DOSBox Pure `cycles=max` (with cache) | ~32 |
 
-La isla dibuja ~1.900–2.100 triángulos/frame; el sistema planetario ~2.600–3.100
-(planeta activo detallado + otros dos con LOD grueso). No hay malla persistente:
-se usa una **caché LRU fija de 384 parches** (~240 KB en escritorio, 192/~120 KB
-en DOS, compartida e indexada
-por cuerpo) más ~2,4 KB de metadatos por planeta. Sigue siendo menos que los
-375 KB de la malla fija anterior, y el radio puede crecer sin aumentar la
-memoria (la caché es de tamaño constante).
+The island draws ~1,900–2,100 triangles/frame; the planetary system
+~2,600–3,100 (active planet detailed + two others with coarse LOD). There is no
+persistent mesh: a **fixed 384-patch LRU cache** (~240 KB on desktop,
+192/~120 KB on DOS, shared and indexed per body) plus ~2.4 KB of metadata per
+planet is used. That is still less than the 375 KB of the previous fixed mesh,
+and the radius can grow without increasing memory (the cache size is constant).
 
-## Limitaciones actuales
+## Current Limitations
 
-- El audio de escritorio mezcla **efectos y música procedural** (WAV PCM 8 bits
-  en memoria con `waveOut`); no hay tracker con samples ni más de un tema.
-- En MS-DOS los eventos suenan como bips del **altavoz de PC** (PIT canal 2);
-  falta soporte Sound Blaster/AdLib y música.
-- Los modelos MDL3 pueden usar **varias texturas por triángulo** (flag 4 + byte
-  `pad`), pero el esqueleto no se conserva en runtime: las animaciones se
-  hornean por frame y `bone_id` queda preparado para partes rígidas.
-- El backend de hardware es **OpenGL 3.3 compatibility** (con fallback 1.1 y
-  software); **Vulkan** (`src/platform/win32/mw_vk.c`) es opcional y
-  experimental: solo entra con `mingw32-make VULKAN=1` y no está cubierto por
-  la prueba de paridad. La niebla de OpenGL usa coordenada de niebla por vértice
-  (`glFogCoordfEXT`) con los mismos niveles 0..15 que el rasterizador software,
-  pero sin el dithering ordenado 8×8; los portales usan stencil en lugar del
-  recorte poligonal exacto 2D.
-- El agua por hardware usa shader con UVs animadas; en software es una textura
-  animada mezclada por dithering 50 % (sin escritura de z). El modo subacuático
-  es niebla + tinte, no dispersión física.
-- No hay blending real de agua: es dithering en software y shader en OpenGL; el
-  mar se genera por celdas (orilla escalonada).
-- Los mipmaps software se desactivan en perfiles de poca memoria (DOS/PS1) y
-  el clima usa menos gotas en esos perfiles; la niebla/tinte subacuático sigue
-  siendo un truco de color, no dispersión física.
-- Los interiores no tienen colisión de paredes (modo vuelo para inspección).
-- El culling de portales usa la región convexa proyectada, pero no hace
-  clipping de geometría contra planos de portal en 3D (sí recorte 2D exacto).
-- El mundo streaming usa posiciones globales s64 y rebase por chunk, pero la
-  generación sigue siendo procedural en CPU y en el hilo principal: no hay
-  carga asíncrona desde disco/pack ni hilos. Cofres, NPCs y enemigos son
-  billboards deterministas con estado persistente por máscaras; el RPG es una
-  vertical slice: hay misión encadenada y diario, pero no inventario/equipo
-  completo, facciones, diálogo ramificado ni pathfinding. Los seis vecinos del
-  poblado siguen rutinas diarias por interpolación, sin navegación. Los enemigos
-  pasean y atacan por proximidad. El poblado tiene plantillas de casa/posada y
-  colisión global por edificio; los interiores son una sola habitación. La
-  mazmorra modular tiene dos plantas, salas/pasillos/portales, cofres,
-  enemigos, trampas, llave, puerta y jefe con persistencia; no hay puertas
-  animadas ni colisión fina. La colisión es por rectángulos. El LOD
-  de terreno usa quads de 2×2 celdas y faldones en los bordes, sin anillo de
-  horizonte lejano. En MS-DOS la escena no es accesible porque el build conserva
-  4 escenas y 2,5 MB de arena de modelos, pero el módulo compila con 9 chunks y
-  256 registros.
-- Hay luces puntuales por vértice y luz global día/noche, pero no sombras,
-  iluminación por píxel ni niebla volumétrica.
-- El sistema planetario usa un quadtree procedural con **caché LRU de 384
-  parches** en escritorio (192 en DOS/perfil de poca memoria; ~240 KB / ~120 KB,
-  compartida por cuerpo):
-  en reposo reutiliza el 100% de
-  los parches tras el primer frame; en movimiento ronda el 98% de aciertos. El
-  vuelo es cinemático (sin inercia ni combustible), el aterrizaje exige estar a
-  menos de 8 u de la superficie y no hay agua ni colisión con props; la
-  vegetación son billboards.
-- La transición de atmósfera es un fundido/descenso suave, no un modelo físico:
-  no hay dispersión volumétrica, nubes ni entrada con sobrecalentamiento.
-- En MS-DOS el modo de vídeo se fija con la BIOS (`int 10h`); en hardware muy
-  antiguo conviene un backend VESA para resoluciones mayores.
+- Desktop audio mixes **procedural effects and music** (8-bit PCM WAV in memory
+  via `waveOut`); there is no sample-based tracker or more than one track.
+- On MS-DOS, events play as **PC speaker** beeps (PIT channel 2); Sound
+  Blaster/AdLib support and music are missing.
+- MDL3 models can use **multiple textures per triangle** (flag 4 + `pad` byte),
+  but the skeleton is not preserved at runtime: animations are baked per frame
+  and `bone_id` is reserved for rigid parts.
+- The hardware backend is **OpenGL 3.3 compatibility** (with 1.1 and software
+  fallbacks); **Vulkan** (`src/platform/win32/mw_vk.c`) is optional and
+  experimental: it is only enabled with `mingw32-make VULKAN=1` and is not
+  covered by the parity test. OpenGL fog uses per-vertex fog coordinates
+  (`glFogCoordfEXT`) with the same 0..15 levels as the software rasterizer, but
+  without 8×8 ordered dithering; portals use stencil instead of exact 2D
+  polygon clipping.
+- Hardware water uses a shader with animated UVs; in software it is an animated
+  texture blended with 50% dithering (no z-write). Underwater mode is fog +
+  tint, not physical scattering.
+- There is no true water blending: it is dithering in software and a shader in
+  OpenGL; the sea is generated per cell (stair-stepped shoreline).
+- Software mipmaps are disabled on low-memory profiles (DOS/PS1) and weather
+  uses fewer drops on those profiles; underwater fog/tint remains a color
+  trick, not physical scattering.
+- Interiors have no wall collision (flight mode for inspection).
+- Portal culling uses the projected convex region, but does not clip geometry
+  against 3D portal planes (it does exact 2D clipping).
+- The streaming world uses s64 global positions and chunk rebasing, but
+  generation is still procedural on the CPU and main thread: there is no async
+  loading from disk/pack or threading. Chests, NPCs, and enemies are
+  deterministic billboards with persistent bitmask state; the RPG is a vertical
+  slice: there is a chained quest and journal, but no full inventory/equipment,
+  factions, branching dialogue, or pathfinding. The six villagers follow daily
+  routines via interpolation, without navigation. Enemies wander and attack by
+  proximity. The town has house/inn templates and global per-building
+  collision; interiors are a single room. The modular dungeon has two floors,
+  rooms/corridors/portals, chests, enemies, traps, key, door, and boss with
+  persistence; there are no animated doors or fine-grained collision. Collision
+  is rectangle-based. Terrain LOD uses 2×2-cell quads and skirts along edges,
+  without a far-horizon ring. On MS-DOS the scene is not reachable because the
+  build keeps 4 scenes and a 2.5 MB model arena, though the module compiles with
+  9 chunks and 256 records.
+- There are per-vertex point lights and a global day/night light, but no
+  shadows, per-pixel lighting, or volumetric fog.
+- The planetary system uses a procedural quadtree with a **384-patch LRU
+  cache** on desktop (192 on DOS/low-memory profile; ~240 KB / ~120 KB, shared
+  per body): at rest it reuses 100% of patches after the first frame; while
+  moving it stays around 98% hits. Flight is kinematic (no inertia or fuel),
+  landing requires being within 8 u of the surface, and there is no water or
+  prop collision; vegetation consists of billboards.
+- The atmosphere transition is a smooth fade/descent, not a physical model: no
+  volumetric scattering, clouds, or reentry overheating.
+- On MS-DOS, the video mode is set via the BIOS (`int 10h`); very old hardware
+  would benefit from a VESA backend for higher resolutions.
 
-## Próximos pasos
+## Next Steps
 
-1. Carga asíncrona real de chunks desde disco/pack o en un hilo de fondo; hoy
-   la generación es procedural y se reparte por presupuesto en el hilo
-   principal.
-2. RPG más profundo: inventario/equipo completo, tiendas con precios, más
-   misiones, facciones, diálogo ramificado y pathfinding de NPCs.
-3. Ciudades más grandes, puertas animadas y más variantes de mazmorra/jefe.
-4. Anillo de horizonte lejano y LOD de entidades; los faldones solo tapan las
-   grietas cercanas.
-5. Backend PS1 (PSn00bSDK, ordering table) y Dreamcast (KallistiOS/GLdc).
-6. Luces puntuales por vértice y agua semitransparente con dithering.
-7. Editor de proyectos: deshacer/rehacer, colocación visual de entidades y
-   exportador `.bin` (la vista previa de los 5 tipos ya está en
-   `motor3d_editor.exe`).
-8. Música tracker con samples, variación de pitch y sink Sound Blaster/AdLib
-   para DOS.
-9. VM de bytecode para eventos/triggers por celda.
+1. True async chunk loading from disk/pack or on a background thread; today
+   generation is procedural and spread by budget on the main thread.
+2. Deeper RPG: full inventory/equipment, shops with prices, more quests,
+   factions, branching dialogue, and NPC pathfinding.
+3. Larger towns, animated doors, and more dungeon/boss variants.
+4. Far-horizon ring and entity LOD; skirts only hide nearby cracks.
+5. PS1 backend (PSn00bSDK, ordering table) and Dreamcast (KallistiOS/GLdc).
+6. Per-vertex point lights and semitransparent water with dithering.
+7. Project editor: undo/redo, visual entity placement, and `.bin` exporter
+   (preview for all 5 types is already in `motor3d_editor.exe`).
+8. Tracker music with samples, pitch variation, and a Sound Blaster/AdLib sink
+   for DOS.
+9. Bytecode VM for per-cell events/triggers.
 
-La ronda de optimización del rasterizador, culling de instancias y editor 2.0
-(plan, benchmark y verificación) está en
-[`docs/PLAN_RONDA_9.md`](docs/PLAN_RONDA_9.md). La auditoría matemática y de
-render anterior (errores corregidos y optimizaciones) está en
+The rasterizer optimization, instance culling, and editor 2.0 round (plan,
+benchmark, and verification) is in [`docs/PLAN_RONDA_9.md`](docs/PLAN_RONDA_9.md).
+The previous math and rendering audit (bugs fixed and optimizations) is in
 [`docs/AUDITORIA_2026-12.md`](docs/AUDITORIA_2026-12.md).
-El diseño detallado, las decisiones y la guía de port están en
-[`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md). El catálogo completo de
-capacidades, controles y pruebas está en
-[`docs/CAPACIDADES.md`](docs/CAPACIDADES.md). El formato binario de modelos y
-el conversor de formatos están en [`docs/FORMATOS_3D.md`](docs/FORMATOS_3D.md).
-Los paquetes de assets están en [`docs/PAQUETES.md`](docs/PAQUETES.md).
-El mundo grande, la caché de chunks y el guardado están en
-[`docs/STREAMING.md`](docs/STREAMING.md). La fase RPG (stats, botín, diálogo,
-combate y bloque extra de guardado) está en [`docs/RPG.md`](docs/RPG.md). Los
-poblados, casas, puertas e interiores están en
-[`docs/ASENTAMIENTOS.md`](docs/ASENTAMIENTOS.md). La mazmorra modular está en
+Detailed design, design decisions, and the porting guide are in
+[`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md). The complete catalog of
+features, controls, and tests is in [`docs/CAPACIDADES.md`](docs/CAPACIDADES.md).
+The 3D model format and format converter are in
+[`docs/FORMATOS_3D.md`](docs/FORMATOS_3D.md).
+Asset packs are in [`docs/PAQUETES.md`](docs/PAQUETES.md).
+The large world, chunk cache, and saving are in
+[`docs/STREAMING.md`](docs/STREAMING.md). The RPG phase (stats, loot,
+dialogue, combat, and extra save block) is in [`docs/RPG.md`](docs/RPG.md).
+Towns, houses, doors, and interiors are in
+[`docs/ASENTAMIENTOS.md`](docs/ASENTAMIENTOS.md). The modular dungeon is in
 [`docs/MAZMORRAS.md`](docs/MAZMORRAS.md).
-
-
-

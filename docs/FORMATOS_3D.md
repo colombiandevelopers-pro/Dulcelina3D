@@ -1,81 +1,81 @@
-# Formatos 3D y pipeline MDL3
+# 3D Formats and MDL3 Pipeline
 
-> **Proyecto:** Dulcelina 3d engine (c) copyright 2026 Colombian Developers  
-> **Licencia:** GNU General Public License, version 2 (GPL-2.0) — ver [`LICENSE`](../LICENSE)
+> **Project:** Dulcelina 3d engine (c) copyright 2026 Colombian Developers  
+> **License:** GNU General Public License, version 2 (GPL-2.0) — see [`LICENSE`](../LICENSE)
 
-Este documento implementa el plan de `docs/modelos 3d soportados.txt`:
+This document implements the plan from `docs/modelos 3d soportados.txt`:
 
-- **Runtime (MOTOR3D / PS1 / DOS):** solo carga `modelo.bin` (formato `MDL3`).
-  No hay parseo de JSON, texto ni descompresión en tiempo de ejecución.
-- **Herramienta de PC (`mw_conv.py`):** importa los formatos estándar
-  recomendados y escribe el binario cuantizado.
-- **Cero `malloc`:** el `.mdl` se lee una vez en `mw_arena` y se interpreta con
-  casts.
+- **Runtime (MOTOR3D / PS1 / DOS):** only loads `modelo.bin` (`MDL3` format).
+  There is no JSON, text parsing, or decompression at runtime.
+- **PC Tool (`mw_conv.py`):** imports the recommended standard formats and
+  writes the quantized binary.
+- **Zero `malloc`:** the `.mdl` is read once into `mw_arena` and interpreted
+  via casts.
 
 ```text
  glTF 2.0 (.gltf/.glb) ─┐
  Wavefront .obj ────────┤
  Quake 2 .md2 ──────────┼──> tools/mw_conv.py ──> assets/*.mdl
- Quake 3 .md3 ──────────┤        (PC, offline)      (binario MDL3)
+ Quake 3 .md3 ──────────┤        (PC, offline)      (MDL3 binary)
  IQM .iqm ──────────────┘                                │
                                                          v
                                       mw_arena + mw_model_bind/mw_model_draw
 ```
 
-## 1. Formatos de entrada
+## 1. Input Formats
 
-| Formato | Uso en MOTOR3D | Qué hace el conversor |
+| Format | Use in MOTOR3D | What the converter does |
 |---|---|---|
-| **glTF 2.0** `.gltf` / `.glb` | Estándar principal: estáticos, jerarquías y animación esquelética. | Lee nodos, mallas, `POSITION`, `TEXCOORD_0`, `JOINTS_0`, `WEIGHTS_0`, `skins` y canales de animación; hornea frames. |
-| **Wavefront OBJ** `.obj` | Props estáticos, piezas arquitectónicas, pruebas de malla. | Triangula caras, toma `v`/`vt`; ignora `mtl`, normales y grupos. |
-| **Quake 2 MD2** `.md2` | Personajes con animación por vértices. | Lee todos los frames comprimidos, la tabla UV de la skin y convierte Z-arriba a Y-arriba. |
-| **Quake 3 MD3** `.md3` | Personajes y props con superficies y frames. | Une superficies, lee frames, vértices int16/UV por superficie y convierte Z-arriba a Y-arriba. |
-| **IQM** `.iqm` | Personajes con huesos rígidos y animación esquelética. | Lee huesos, poses, animaciones y pesos; aplica skinning y hornea frames. |
+| **glTF 2.0** `.gltf` / `.glb` | Primary standard: static meshes, hierarchies, and skeletal animation. | Reads nodes, meshes, `POSITION`, `TEXCOORD_0`, `JOINTS_0`, `WEIGHTS_0`, `skins`, and animation channels; bakes frames. |
+| **Wavefront OBJ** `.obj` | Static props, architectural pieces, mesh tests. | Triangulates faces, reads `v`/`vt`; ignores `mtl`, normals, and groups. |
+| **Quake 2 MD2** `.md2` | Characters with vertex animation. | Reads all compressed frames, the skin UV table, and converts Z-up to Y-up. |
+| **Quake 3 MD3** `.md3` | Characters and props with surfaces and frames. | Merges surfaces, reads frames, per-surface int16 vertices/UVs, and converts Z-up to Y-up. |
+| **IQM** `.iqm` | Characters with rigid bones and skeletal animation. | Reads bones, poses, animations, and weights; applies skinning and bakes frames. |
 
-**No se soportan a propósito:** FBX (`.fbx`) y Collada (`.dae`). Requieren
-SDKs/parsers enormes. En Blender se exporta a **glTF** o **IQM** y se convierte
-con esta herramienta.
+**Intentionally unsupported:** FBX (`.fbx`) and Collada (`.dae`). They require
+huge SDKs/parsers. In Blender, export to **glTF** or **IQM** and convert with
+this tool.
 
-### Conversión de coordenadas
+### Coordinate Conversion
 
-- OBJ, glTF y GLB ya usan **Y arriba**.
-- MD2 y MD3 usan **Z arriba**; el conversor aplica `(x, y, z) -> (x, z, -y)`.
-- La escala por defecto de MD2/MD3 es `0.0254` (1 unidad Quake ≈ 1 pulgada).
-  Se puede cambiar con `--scale`.
-- OBJ invierte V por defecto (origen abajo-izquierda). glTF no. IQM sí
-  (convención OpenGL). Se puede forzar con `--flip-v` / `--no-flip-v`.
+- OBJ, glTF, and GLB already use **Y up**.
+- MD2 and MD3 use **Z up**; the converter applies `(x, y, z) -> (x, z, -y)`.
+- The default scale for MD2/MD3 is `0.0254` (1 Quake unit ≈ 1 inch). It can be
+  changed with `--scale`.
+- OBJ flips V by default (bottom-left origin). glTF does not. IQM does (OpenGL
+  convention). Can be forced with `--flip-v` / `--no-flip-v`.
 
-## 2. Binario MDL3
+## 2. MDL3 Binary Format
 
-### 2.1 Correcciones respecto al documento original
+### 2.1 Corrections Relative to the Original Document
 
-El documento de modelos contenía tres errores de tamaño/fórmula que se han
-corregido en la implementación (el formato sigue siendo el mismo concepto):
+The original models document contained three size/formula errors that have been
+corrected in the implementation (the format concept remains the same):
 
-| Punto | Documento | Implementación |
+| Item | Document | Implementation |
 |---|---|---|
-| Magic | `0x4D444C33` (“MDL3” en little-endian) | `0x334C444D`, que en disco **sí** es `4D 44 4C 33` (`"MDL3"`). Se acepta el valor antiguo al leer. |
-| Cabecera | 48 bytes | **56 bytes** (sus campos reales suman 56). |
-| Triángulo | 16 bytes | **20 bytes**: 3 índices + flags + 3 UV U + 3 UV V, todos los UV `int16`. |
-| Escala | `pos_fx = vert.x * scale >> 16` | `local_fx = vert.x * scale`, con `scale` ya expresado como paso en 16.16 por unidad cuantizada (relativo al pivote). |
-| UV | 12.4 (1/16 texel) | Igual: `valor 16 = 1 texel`. |
+| Magic | `0x4D444C33` ("MDL3" in little-endian) | `0x334C444D`, which on disk **is** `4D 44 4C 33` (`"MDL3"`). The old value is still accepted when reading. |
+| Header | 48 bytes | **56 bytes** (its actual fields total 56). |
+| Triangle | 16 bytes | **20 bytes**: 3 indices + flags + 3 U UVs + 3 V UVs, all UVs `int16`. |
+| Scale | `pos_fx = vert.x * scale >> 16` | `local_fx = vert.x * scale`, with `scale` already expressed as a 16.16 step per quantized unit (relative to pivot). |
+| UV | 12.4 (1/16 texel) | Same: `value 16 = 1 texel`. |
 
-El porqué de 20 bytes: el documento quería UV **por triángulo** (para costuras
-sin duplicar vértices animados) y además `flags`; 3 índices (6) + flags/pad (2)
-+ U (6) + V (6) = 20.
+Why 20 bytes: the document wanted **per-triangle** UVs (for seams without
+duplicating animated vertices) plus `flags`; 3 indices (6) + flags/pad (2) + U
+(6) + V (6) = 20.
 
 ### 2.2 Layout
 
-Todos los offsets son múltiplos de 4 y se miden desde el inicio del archivo.
+All offsets are multiples of 4 and measured from the start of the file.
 
-| Offset | Bloque | Tamaño |
+| Offset | Block | Size |
 |---:|---|---:|
 | 0 | `mw_mdl_header` | 56 |
-| `off_tris` | `mw_mdl_tri[num_tris]` | 20 × triángulos |
+| `off_tris` | `mw_mdl_tri[num_tris]` | 20 × triangles |
 | `off_frames` | `mw_mdl_frame[num_frames]` | 16 × frames |
-| `off_verts` | `mw_mdl_vert[num_frames × num_verts]` | 8 × vértices |
+| `off_verts` | `mw_mdl_vert[num_frames × num_verts]` | 8 × vertices |
 
-### 2.3 Cabecera (56 bytes)
+### 2.3 Header (56 bytes)
 
 ```c
 typedef struct {
@@ -83,16 +83,16 @@ typedef struct {
     u16 version;        /* 1 */
     u16 flags;          /* KEYFRAMES / BONES / COLORKEY */
 
-    u16 num_verts;      /* vértices por frame */
+    u16 num_verts;      /* vertices per frame */
     u16 num_tris;
     u16 num_frames;     /* >= 1 */
     u16 num_bones;
 
-    u8  tex_id;         /* índice de textura del motor */
+    u8  tex_id;         /* engine texture index */
     u8  pad0[3];
 
-    s32 scale[3];       /* paso 16.16 por eje: pos_fx = q * scale */
-    s32 origin[3];      /* centro/pivote 16.16 */
+    s32 scale[3];       /* 16.16 step per axis: pos_fx = q * scale */
+    s32 origin[3];      /* center/pivot 16.16 */
 
     u32 off_tris;
     u32 off_frames;
@@ -100,82 +100,83 @@ typedef struct {
 } mw_mdl_header;
 ```
 
-### 2.4 Triángulo (20 bytes)
+### 2.4 Triangle (20 bytes)
 
 ```c
 typedef struct {
-    u16 v[3];           /* índices 0..num_verts-1 */
-    u8  flags;          /* 1 doble cara, 2 sin niebla, 4 textura por tri */
-    u8  pad;            /* si flags & 4: índice de textura */
-    s16 u[3];           /* U en 1/16 texel */
-    s16 v_tex[3];       /* V en 1/16 texel */
+    u16 v[3];           /* indices 0..num_verts-1 */
+    u8  flags;          /* 1 double-sided, 2 no fog, 4 per-tri texture */
+    u8  pad;            /* if flags & 4: texture index */
+    s16 u[3];           /* U in 1/16 texel */
+    s16 v_tex[3];       /* V in 1/16 texel */
 } mw_mdl_tri;
 ```
 
-El flag `4` (`MW_MDL_TRI_TEX`) permite **multi-material sin cambiar el tamaño**
-del triángulo: `pad` guarda el índice de textura de ese triángulo. Si no está
-puesto, se usa `header.tex_id`. Así un MD3 con varias superficies/texturas se
-dibuja con un solo bloque `MDL3` y `mw_model_draw` elige la textura por
-triángulo.
+Flag `4` (`MW_MDL_TRI_TEX`) enables **multi-material without changing triangle
+size**: `pad` stores the texture index for that triangle. If unset,
+`header.tex_id` is used. Thus an MD3 with multiple surfaces/textures is drawn
+from a single `MDL3` block and `mw_model_draw` selects the texture per
+triangle.
 
-### 2.5 Frame y vértice
+### 2.5 Frame and Vertex
 
 ```c
 typedef struct {
-    s16 bmin[3];        /* AABB del frame en unidades cuantizadas */
+    s16 bmin[3];        /* frame AABB in quantized units */
     s16 bmax[3];
-    u32 first_vert;     /* índice en el array global de vértices */
+    u32 first_vert;     /* index into global vertex array */
 } mw_mdl_frame;         /* 16 bytes */
 
 typedef struct {
-    s16 x, y, z;        /* posición cuantizada */
-    u8  light;          /* iluminación horneada 0..15 */
-    u8  bone_id;        /* hueso rígido (armas/partes) */
+    s16 x, y, z;        /* quantized position */
+    u8  light;          /* baked lighting 0..15 */
+    u8  bone_id;        /* rigid bone (weapons/parts) */
 } mw_mdl_vert;          /* 8 bytes */
 ```
 
-La posición local (relativa al pivote) y la de mundo se reconstruyen así:
+The local position (relative to the pivot) and world position are reconstructed
+as:
 
 ```c
-local_fx = (int32_t)vert[eje] * header.scale[eje];
-world_fx = pose.pos[eje] + (R * local)[eje];
+local_fx = (int32_t)vert[axis] * header.scale[axis];
+world_fx = pose.pos[axis] + (R * local)[axis];
 ```
 
-`header.origin` guarda el pivote/centro en el espacio original del modelo (útil
-para herramientas y para reconstruir la posición absoluta). El conversor centra
-el modelo en su AABB o usa `--pivot`, elige para cada eje el menor paso que
-mantiene `|vert| <= 32767` y deja los vértices relativos a ese pivote. Así se
-aprovecha todo el rango de `int16` y se conserva la precisión sub-milésima.
+`header.origin` stores the pivot/center in the model's original space (useful
+for tools and for reconstructing the absolute position). The converter centers
+the model on its AABB or uses `--pivot`, chooses for each axis the smallest
+step that keeps `|vert| <= 32767`, and leaves vertices relative to that pivot.
+This utilizes the full `int16` range and preserves sub-millimeter precision.
 
-### 2.6 Animación
+### 2.6 Animation
 
-`num_frames = 1` es un modelo estático. Para animación por vértices (MD2, MD3 o
-glTF/IQM horneados) cada frame tiene `num_verts` vértices consecutivos y
-`first_vert = frame * num_verts`. Los huesos no se evalúan en runtime: el
-conversor ya hornea la pose de cada frame y rellena `bone_id` con el hueso
-dominante para futuros accesorios rígidos.
+`num_frames = 1` is a static model. For vertex animation (MD2, MD3, or baked
+glTF/IQM), each frame has `num_verts` consecutive vertices and
+`first_vert = frame * num_verts`. Bones are not evaluated at runtime: the
+converter bakes each frame's pose and fills `bone_id` with the dominant bone
+for future rigid attachments.
 
-### 2.7 Texturas externas `MWTX`
+### 2.7 External `MWTX` Textures
 
-`tools/mw_texgen.py` convierte PCX/JPG/PNG/BMP a un binario indexado:
+`tools/mw_texgen.py` converts PCX/JPG/PNG/BMP into an indexed binary:
 
 ```text
 offset 0  : "MWTX"
 offset 4  : u16 version (1)
 offset 6  : u16 flags (bit 0 = masked)
-offset 8  : u16 width   (potencia de 2, 8..256)
-offset 10 : u16 height  (potencia de 2, 8..256)
+offset 8  : u16 width   (power of 2, 8..256)
+offset 10 : u16 height  (power of 2, 8..256)
 offset 12 : u32 data_size (width * height)
-offset 16 : u8  pixels[data_size]  (índices de la paleta del motor)
+offset 16 : u8  pixels[data_size]  (engine palette indices)
 ```
 
-La imagen se reduce con box filter (PCX) o System.Drawing (JPG/PNG) y se
-cuantiza a la paleta fija de 256 colores. El runtime lo carga en una ranura
-`MW_TEX_*` con `mw_texture_load_mwtex()`; el software lo muestrea como 8bpp y
-OpenGL lo sube a RGBA con la misma paleta (mismo aspecto en ambos backends).
-La escena 3 usa:
+The image is downscaled with a box filter (PCX) or System.Drawing (JPG/PNG) and
+quantized to the fixed 256-color palette. The runtime loads it into an
+`MW_TEX_*` slot with `mw_texture_load_mwtex()`; software samples it as 8bpp and
+OpenGL uploads it to RGBA using the same palette (matching look in both
+backends). Scene 3 uses:
 
-| Ranura | Archivo |
+| Slot | File |
 |---:|---|
 | 12 | `assets/models/trooper/trooper.mwtex` |
 | 13 | `assets/models/br_ambulance/br_flashers.mwtex` |
@@ -184,62 +185,62 @@ La escena 3 usa:
 | 16 | `assets/models/br_ambulance/br_ambulance1.mwtex` |
 | 17 | `assets/models/br_ambulance/br_ambuwindows.mwtex` |
 
-`--size 128` es el tamaño recomendado: los UV del conversor se escalan con
-`--tex-size 128`. Los assets de `demo.mdl` siguen usando la textura procedural
+`--size 128` is the recommended size: converter UVs scale with
+`--tex-size 128`. The assets in `demo.mdl` continue to use procedural texture
 11.
 
-## 3. Uso de `mw_conv.py`
+## 3. Using `mw_conv.py`
 
 ```powershell
 # glTF / GLB
 python tools/mw_conv.py assets/models/robot.glb -o assets/models/robot.mdl --tex 11
 
-# glTF con una animación concreta, muestreada a 15 fps
+# glTF with a specific animation, sampled at 15 fps
 python tools/mw_conv.py personaje.gltf -o personaje.mdl --anim Walk --fps 15
 
-# Estático (sin animación)
+# Static (no animation)
 python tools/mw_conv.py personaje.glb -o personaje.mdl --no-anim
 
 # OBJ
 python tools/mw_conv.py props/silla.obj -o assets/models/silla.mdl --tex 11
 
-# MD2 / MD3 (escala Quake -> mundo)
+# MD2 / MD3 (Quake scale -> world)
 python tools/mw_conv.py enemigo.md2 -o enemigo.mdl --tex 12 --tex-size 128 --scale 0.0254
 python tools/mw_conv.py arma.md3 -o arma.mdl --tex 16 --tex-size 128 --scale 0.0254 \
     --tex-map assets/models/arma/textures.json
 
-# Textura externa
+# External texture
 python tools/mw_texgen.py assets/models/mi_textura.jpg -o mi_textura.mwtex --size 128
 
 # IQM
 python tools/mw_conv.py npc.iqm -o npc.mdl --tex 11 --anim Idle
 ```
 
-Opciones principales:
+Main options:
 
-| Opción | Descripción |
+| Option | Description |
 |---|---|
-| `-o`, `--output` | salida `.mdl` (por defecto, misma ruta con extensión `.mdl`). |
-| `--format` | fuerza `obj`, `gltf`, `glb`, `md2`, `md3` o `iqm`. |
-| `--tex N` | índice de textura del motor (0..255). Por defecto 11 (`MW_TEX_MODEL`). |
-| `--tex-map JSON` | mapa `{"nombre_sin_extension": indice}` para MD3 multi-material. |
-| `--tex-size N` | tamaño de textura para UV normalizadas (defecto 64). |
-| `--scale S` | unidades de entrada -> unidades de mundo. |
-| `--pivot x,y,z` | pivote en unidades de entrada (si no, centro del AABB). |
-| `--keep-origin` | no recentrar; conserva el origen del archivo. |
-| `--light 0..15` | iluminación horneada por vértice (defecto 15). |
-| `--fps N` | muestreo de animaciones glTF (defecto 15). |
-| `--max-frames N` | límite de frames (0 = todos). |
-| `--anim NAME` | animación glTF/IQM por nombre; `all` para todas. |
-| `--no-anim` | exporta solo la pose estática/bind. |
-| `--flip-v` / `--no-flip-v` | control explícito de la coordenada V. |
+| `-o`, `--output` | `.mdl` output (default: same path with `.mdl` extension). |
+| `--format` | force `obj`, `gltf`, `glb`, `md2`, `md3`, or `iqm`. |
+| `--tex N` | engine texture index (0..255). Default 11 (`MW_TEX_MODEL`). |
+| `--tex-map JSON` | map `{"name_without_extension": index}` for multi-material MD3. |
+| `--tex-size N` | texture size for normalized UVs (default 64). |
+| `--scale S` | input units -> world units. |
+| `--pivot x,y,z` | pivot in input units (otherwise AABB center). |
+| `--keep-origin` | do not recenter; keep the file's origin. |
+| `--light 0..15` | baked per-vertex lighting (default 15). |
+| `--fps N` | sampling rate for glTF animations (default 15). |
+| `--max-frames N` | frame limit (0 = all). |
+| `--anim NAME` | glTF/IQM animation by name; `all` for all. |
+| `--no-anim` | export only the static/bind pose. |
+| `--flip-v` / `--no-flip-v` | explicit V coordinate control. |
 
-El conversor imprime un resumen con frames, vértices, triángulos, tamaño y la
-escala/origen usados.
+The converter prints a summary with frames, vertices, triangles, size, and the
+scale/origin used.
 
 ## 4. Runtime
 
-`src/render/mw_model.h` y `mw_model.c` implementan la carga y el dibujo:
+`src/render/mw_model.h` and `mw_model.c` implement loading and drawing:
 
 ```c
 #include "mw_model.h"
@@ -250,7 +251,7 @@ static mw_model_asset model;
 
 mw_arena_init(&model_arena, model_mem, sizeof(model_mem));
 if (!mw_model_load_file(&model, &model_arena, "assets/models/demo.mdl"))
-    /* sin modelo: la escena sigue funcionando */;
+    /* no model: the scene keeps running */;
 
 mw_model_pose pose;
 pose.pos = mw_vec3_make(FX(0), FX(0), FX(0));
@@ -259,88 +260,88 @@ pose.pitch = 0;
 pose.roll = 0;
 pose.scale = FX_ONE;
 
-/* frame, pose, shade global, fog, textura (-1 = la de la cabecera) */
+/* frame, pose, global shade, fog, texture (-1 = header texture) */
 mw_model_draw(&model, 0, &pose, 15, 0, -1);
 ```
 
-- `mw_model_bind()` valida magic, versión, conteos, alineación y que todos los
-  bloques quepan en el archivo antes de exponer los punteros.
-- `mw_model_load_file()` hace una sola lectura dentro de `mw_arena`.
-- `mw_model_bounds()` devuelve el AABB del frame relativo al pivote, para
-  colocar el modelo sobre el suelo o hacer culling.
-- El rasterizador recibe triángulos normales de `mw_render_tri`; no hay un
-  pipeline especial ni se duplica la geometría.
+- `mw_model_bind()` validates magic, version, counts, alignment, and that all
+  blocks fit inside the file before exposing pointers.
+- `mw_model_load_file()` performs a single read into `mw_arena`.
+- `mw_model_bounds()` returns the frame AABB relative to the pivot, for
+  grounding the model or culling.
+- The rasterizer receives normal `mw_render_tri` triangles; there is no
+  special pipeline and geometry is not duplicated.
 
-### 4.1 Modelos del mundo vivo
+### 4.1 Living-World Models
 
-`tools/gen_world_models.py` genera mallas OBJ low-poly (`house`, `car`,
-`plane`, `boat`) en `assets/models/world/` y las convierte a MDL3 con texturas
-procedurales del motor (pared, modelo, nieve y pared B). El mundo vivo usa
-esos MDL3 más `trooper.mdl` (peatones) y `br_ambulance.mdl` (furgonetas). La
-geometría de carreteras, mar, volcán y partículas es procedural, no MDL3.
+`tools/gen_world_models.py` generates low-poly OBJ meshes (`house`, `car`,
+`plane`, `boat`) in `assets/models/world/` and converts them to MDL3 using the
+engine's procedural textures (wall, model, snow, and wall B). The living world
+uses those MDL3 models plus `trooper.mdl` (pedestrians) and `br_ambulance.mdl`
+(vans). Road, sea, volcano, and particle geometry is procedural, not MDL3.
 
-Convención de orientación en runtime:
+Runtime orientation convention:
 
-- `mw_model_pose.yaw = 0` hace mirar el modelo hacia **+Z** local. Coches,
-  barcos (proa), avión (morro) y casas siguen esa convención.
-- Los modelos de Quake (`trooper.mdl` de MD2 y `br_ambulance.mdl` de MD3)
-  miran hacia **+X** local; `planet_model_draw()` los soporta con
-  `front_x = 1` y `mw_living.c` les resta 90° (`L_YAW_FRONT_X`) al `yaw` de
-  avance.
-- La escala de la pose se aplica después de `q * step` (`mw_model.c`); los
-  pasos de cabecera en 16.16 son enteros muy pequeños (1, 2, 5...) y no deben
-  premultiplicarse con `fx_mul`.
+- `mw_model_pose.yaw = 0` makes the model face local **+Z**. Cars, boats
+  (bow), plane (nose), and houses follow this convention.
+- Quake models (`trooper.mdl` from MD2 and `br_ambulance.mdl` from MD3) face
+  local **+X**; `planet_model_draw()` handles them with `front_x = 1`, and
+  `mw_living.c` subtracts 90° (`L_YAW_FRONT_X`) from their heading `yaw`.
+- Pose scale is applied after `q * step` (`mw_model.c`); 16.16 header steps are
+  very small integers (1, 2, 5...) and must not be premultiplied with `fx_mul`.
 
-## 5. Demo y pruebas
-La escena **3** (`Tab` hasta “MODELOS 3D (MDL3)”) es una **galería**: carga
-`demo.mdl`, `trooper.mdl` y `br_ambulance.mdl` en una arena compartida, los
-coloca sobre una rejilla, los hace girar/animer y muestra nombres, triángulos y
-texturas en el HUD. El ejecutable dedicado `motor3d_modelos.exe` arranca
-directamente en esta escena con OpenGL.
+## 5. Demo and Tests
+
+Scene **3** (`Tab` to "MODELOS 3D (MDL3)") is a **gallery**: it loads
+`demo.mdl`, `trooper.mdl`, and `br_ambulance.mdl` into a shared arena, arranges
+them on a grid, rotates/animates them, and displays names, triangles, and
+textures on the HUD. The dedicated executable `motor3d_modelos.exe` starts
+directly in this scene using OpenGL.
 
 ```powershell
-# Regenerar todos los modelos y texturas (demo + trooper + ambulancia)
+# Regenerate all models and textures (demo + trooper + ambulance)
 mingw32-make models
 
-# Pruebas del runtime (modelo sintético de 2 frames, bind y rechazo de datos)
+# Runtime tests (synthetic 2-frame model, bind, and invalid data rejection)
 build/mw3d_headless.exe --modeltest
 
-# Pruebas del conversor con OBJ/glTF/GLB/MD2/MD3/IQM sintéticos
+# Converter tests with synthetic OBJ/glTF/GLB/MD2/MD3/IQM files
 python tools/test_mw_conv.py
-# o
+# or
 mingw32-make convtest
 
-# Captura de la galería (software)
+# Gallery capture (software)
 build/mw3d_headless.exe --scene 3 --out build/shots/15_modelo.ppm
 
-# Captura de la galería con el backend OpenGL
+# Gallery capture with the OpenGL backend
 build/motor3d_modelos.exe --shot build/shots/galeria_gl.ppm --frames 60
 
-# Ver un MDL3 arbitrario en la escena de modelos
+# View an arbitrary MDL3 in the models scene
 build/mw3d_headless.exe --scene 3 --model assets/models/mi_modelo.mdl \
     --out build/mi_modelo.ppm
 ```
 
-En MS-DOS, `mingw32-make -f Makefile.dos` copia `demo.mdl` como
-`build/dos/DEMO.MDL`; `MW3D.EXE` lo busca en el directorio actual. La galería
-de escritorio y las texturas `.mwtex` no se cargan en DOS. Para cargar otro
-archivo: `MW3D.EXE -scene 3 -model OTRO.MDL`.
+On MS-DOS, `mingw32-make -f Makefile.dos` copies `demo.mdl` as
+`build/dos/DEMO.MDL`; `MW3D.EXE` looks for it in the current directory. The
+desktop gallery and `.mwtex` textures are not loaded on DOS. To load another
+file: `MW3D.EXE -scene 3 -model OTRO.MDL`.
 
-## 6. Límites actuales
+## 6. Current Limitations
 
-- El runtime soporta **varias texturas por triángulo** (flag 4 + `pad`), pero
-  no conserva materiales/normales: la iluminación es horneada por vértice.
-- Las texturas `.mwtex` se cuantizan a la paleta fija del motor (estilo PS1);
-  no hay texturas a color completo en el rasterizador software. OpenGL usa la
-  misma paleta para mantener la coherencia visual.
-- MD3: se aceptan offsets relativos/absolutos y vértices escalados x16/x32/x64.
-  El factor se infiere de las cotas de frame; si un exportador escribe cotas
-  incoherentes, puede ser necesario reescalar el archivo.
-- glTF: se soportan `LINEAR`, `STEP` y `CUBICSPLINE` (se usa el valor de cada
-  key, sin tangentes). Morphtargets y materiales no se importan. Se recorren
-  todos los nodos con malla del archivo (no se selecciona una escena concreta).
-- IQM: se hornean animaciones a frames; no se conserva el esqueleto en runtime.
-- El formato usa `u16` para vértices por frame, triángulos y frames
-  (máx. 65535 cada uno). El presupuesto típico de un personaje PS1
-  (300 vértices × 20 frames + 450 triángulos) ocupa ~58 KB (cabecera 56 B,
-  frames 320 B, triángulos 9.000 B y vértices 48.000 B).
+- The runtime supports **multiple textures per triangle** (flag 4 + `pad`), but
+  does not store materials/normals: lighting is baked per vertex.
+- `.mwtex` textures are quantized to the engine's fixed palette (PS1 style);
+  there are no full-color textures in the software rasterizer. OpenGL uses the
+  same palette to keep visuals consistent.
+- MD3: relative/absolute offsets and x16/x32/x64 scaled vertices are accepted.
+  The factor is inferred from the frame bounds; if an exporter writes
+  inconsistent bounds, the file may need rescaling.
+- glTF: `LINEAR`, `STEP`, and `CUBICSPLINE` are supported (each key's value is
+  used, without tangents). Morph targets and materials are not imported. All
+  mesh nodes in the file are traversed (no specific scene is selected).
+- IQM: animations are baked into frames; the skeleton is not retained at
+  runtime.
+- The format uses `u16` for vertices per frame, triangles, and frames (max.
+  65535 each). The typical budget for a PS1 character (300 vertices × 20 frames
+  + 450 triangles) takes ~58 KB (header 56 B, frames 320 B, triangles 9,000 B,
+  and vertices 48,000 B).

@@ -1,670 +1,653 @@
-# MOTOR3D — Plan de mejoras y optimización
+# MOTOR3D — Improvement and Optimization Plan
 
-> **Proyecto:** Dulcelina 3d engine (c) copyright 2026 Colombian Developers  
-> **Licencia:** GNU General Public License, version 2 (GPL-2.0) — ver [`LICENSE`](../LICENSE)
+> **Project:** Dulcelina 3d engine (c) copyright 2026 Colombian Developers  
+> **License:** GNU General Public License, version 2 (GPL-2.0) — see [`LICENSE`](../LICENSE)
 
-> Revisión del árbol actual (`src/`, `Makefile`, `Makefile.dos`, `docs/`) para
-> decidir qué mejorar, qué optimizar y en qué orden. Complementa a
-> [`ROADMAP.md`](ROADMAP.md): aquí el foco es el estado real del código y el
-> camino más corto hacia un juego jugable en consolas de 32/64 bits.
+> Review of the current tree (`src/`, `Makefile`, `Makefile.dos`, `docs/`) to
+> decide what to improve, what to optimize, and in what order. Complements
+> [`ROADMAP.md`](ROADMAP.md): here the focus is the actual state of the code and
+> the shortest path to a playable game on 32/64-bit consoles.
 >
-> **Actualización (diciembre 2026 — Ronda retro PS1/N64/mantenibilidad):**
-> - **MDL3 big-endian (N64):** `mw_model_swap_endian()` en `mw_model.c` y
->   `--endian big|little` en `tools/mw_conv.py` (probado con roundtrip byte a
->   byte en `--modeltest`).
-> - **Guardado compacto de 8 KB (memory card PS1):** `mw_stream_save_mem()` /
->   `mw_stream_load_mem()` (`MW_SAVE_COMPACT_MAX = 8192`) en `mw_stream.c`,
->   serializando solo registros sucios + bloque extra + CRC (probado en
+> **Update (December 2026 — Retro PS1/N64/maintainability round):**
+> - **Big-endian MDL3 (N64):** `mw_model_swap_endian()` in `mw_model.c` and
+>   `--endian big|little` in `tools/mw_conv.py` (verified with byte-for-byte
+>   roundtrip in `--modeltest`).
+> - **Compact 8 KB save (PS1 memory card):** `mw_stream_save_mem()` /
+>   `mw_stream_load_mem()` (`MW_SAVE_COMPACT_MAX = 8192`) in `mw_stream.c`,
+>   serializing only dirty records + extra block + CRC (verified in
 >   `--streamtest`).
-> - **Normalización de winding:** `--fix-winding` en `tools/mw_conv.py` (BFS
->   por componentes conexas; orienta mallas cerradas hacia afuera y marca
->   `TWO_SIDED` en abiertas/no-manifold).
-> - **Ordering Table PS1 y presupuesto de RAM:** `src/platform/ps1/mw_ps1_ot.*`
->   y backend GPU `POLY_F3`/`POLY_FT3` + billboards opcional
->   `src/platform/ps1/mw_ps1_gpu.*` (`-DMW_PS1_USE_GPU=1`) más driver base SPU
->   `src/platform/ps1/mw_audio_ps1.*` integrados en `Makefile.ps1` (compilan
->   `build/ps1/motor3d.exe` y `build/ps1_gpu/motor3d.exe` con PSn00bSDK, 0
->   warnings) y comando `--memreport` en `mw3d_headless.exe`.
-> - **Ports de Nintendo 64, Sega Saturn y Sega Dreamcast:**
+> - **Winding normalization:** `--fix-winding` in `tools/mw_conv.py` (BFS by
+>   connected components; orients closed meshes outward and marks `TWO_SIDED`
+>   on open/non-manifold meshes).
+> - **PS1 Ordering Table and RAM budget:** `src/platform/ps1/mw_ps1_ot.*` and
+>   optional `POLY_F3`/`POLY_FT3` + billboards GPU backend
+>   `src/platform/ps1/mw_ps1_gpu.*` (`-DMW_PS1_USE_GPU=1`) plus base SPU driver
+>   `src/platform/ps1/mw_audio_ps1.*` integrated in `Makefile.ps1` (builds
+>   `build/ps1/motor3d.exe` and `build/ps1_gpu/motor3d.exe` with PSn00bSDK, 0
+>   warnings) and `--memreport` command in `mw3d_headless.exe`.
+> - **Nintendo 64, Sega Saturn, and Sega Dreamcast ports:**
 >   - `src/platform/n64/main_n64.c` + `Makefile.n64` (`libdragon`,
->     `mips64-elf-gcc -mabi=o64` + `n64tool`): genera la ROM
+>     `mips64-elf-gcc -mabi=o64` + `n64tool`): generates the ROM
 >     `build/n64/dulcelina.z64` (**816 KB**, exit 0).
 >   - `src/platform/saturn/main_saturn.c` + `Makefile.saturn`
->     (`sh2eb-elf-gcc -m2 -mb`): compila los 35 objetos SH-2 (exit 0, 0
+>     (`sh2eb-elf-gcc -m2 -mb`): compiles all 35 SH-2 objects (exit 0, 0
 >     warnings).
 >   - `src/platform/dreamcast/main_dc.c` + `Makefile.dc`
->     (`sh-elf-gcc -m4-single-only -ml`): compila los 35 objetos SH-4 (exit 0,
+>     (`sh-elf-gcc -m4-single-only -ml`): compiles all 35 SH-4 objects (exit 0,
 >     0 warnings).
->   - `mw_platform.h`, `mw_file.c` y `mw_profile.c` actualizados para
->     `MW_PLATFORM_N64`, `MW_PLATFORM_SATURN` y `MW_PLATFORM_DREAMCAST`.
-> - **Backface culling en consolas:** `mw_model_set_backface_cull()` activado
->   por defecto en `MW_PLATFORM_LOW_MEM` (DOS/PS1) tras regenerar los `.mdl`
->   (`world/*.mdl`, `trooper.mdl`, `br_ambulance.mdl`) con `--fix-winding`.
+>   - `mw_platform.h`, `mw_file.c`, and `mw_profile.c` updated for
+>     `MW_PLATFORM_N64`, `MW_PLATFORM_SATURN`, and `MW_PLATFORM_DREAMCAST`.
+> - **Backface culling on consoles:** `mw_model_set_backface_cull()` enabled by
+>   default on `MW_PLATFORM_LOW_MEM` (DOS/PS1) after regenerating `.mdl` assets
+>   (`world/*.mdl`, `trooper.mdl`, `br_ambulance.mdl`) with `--fix-winding`.
 
 ---
 
-## 1. Diagnóstico
+## 1. Diagnosis
 
-### 1.1 Lo que está sano
+### 1.1 What is healthy
 
-- Compila limpio con `-Wall -Wextra` (verificado con rebuild forzado de
-  `headless` en MinGW-w64 GCC 15.2): sin warnings ni `TODO/FIXME` en `src/`.
-- Núcleo determinista y portable: C99, punto fijo 16.16, sin `malloc` en
-  runtime, sin `float` fuera de los backends de plataforma.
-- Memoria acotada y conocida (arenas + pools estáticos), guardado v3
-  little-endian con CRC y compatibilidad hacia atrás.
-- Base funcional muy completa para el objetivo: streaming de mundo, planetas,
-  portales, RPG, poblado, mazmorra, misión, UI, audio y una batería de tests.
-- Documentación excelente (`README`, `ARQUITECTURA`, `CAPACIDADES`,
-  `ROADMAP`, `STREAMING`, `RPG`, `MAZMORRAS`, `PAQUETES`, `FORMATOS_3D`).
+- Compiles cleanly with `-Wall -Wextra` (verified with a forced rebuild of
+  `headless` on MinGW-w64 GCC 15.2): no warnings and no `TODO/FIXME` in `src/`.
+- Deterministic and portable core: C99, 16.16 fixed-point, no runtime `malloc`,
+  no `float` outside platform backends.
+- Bounded and known memory (arenas + static pools), little-endian v3 save
+  format with CRC and backward compatibility.
+- Very complete functional foundation for the goal: world streaming, planets,
+  portals, RPG, town, dungeon, quest, UI, audio, and a test suite.
+- Excellent documentation (`README`, `ARQUITECTURA`, `CAPACIDADES`, `ROADMAP`,
+  `STREAMING`, `RPG`, `MAZMORRAS`, `PAQUETES`, `FORMATOS_3D`).
 
-### 1.2 Brechas por impacto
+### 1.2 Gaps by impact
 
-| # | Brecha | Evidencia | Impacto |
+| # | Gap | Evidence | Impact |
 |---|---|---|---|
-| 1 | Sin métricas de rendimiento ni de memoria por subsistema | solo `mw_arena_peak`; ningún contador de tiempo/overdraw | Alto: no se puede optimizar sin medir |
-| 2 | Rasterizador con divisiones de 64 bits en el bucle caliente | `mw_render.c`: `fx_div` por scanline en `edge_sample`, 5 divisiones por span, división de niebla por píxel | Alto: es el coste dominante en 486/PS1 |
-| 3 | Base de cámara recalculada por vértice | `mw_camera_view` → `view_of_dir` → `camera_basis` (sin/cos) por cada vértice de triángulo | Alto y fácil de arreglar |
-| 4 | Sin aceptación rápida de triángulos dentro de la región de portal | `emit_view_poly` recorta contra todas las aristas aunque el triángulo esté dentro | Medio |
-| 5 | `mw_app.c` monolítico (3.430 líneas) | demos, HUD, escenas, UI y guardado en un archivo | Alto para mantenibilidad |
-| 6 | Sin HAL de archivos/guardado | `fopen/fread/fwrite` en `mw_stream.c`, `mw_model.c`, `mw_texture.c`, `mw_pack.c` | Alto para ports (CD, memory card, N64) |
-| 7 | Sin backend de consola | PS1/Saturn/N64/Dreamcast: HAL preparada, backend pendiente | Alto: es el objetivo del proyecto |
-| 8 | Sin política de endianness de assets | MDL3 se castea cero-copia; N64 es big-endian | Alto para N64 |
-| 9 | Guardado demasiado grande para memory card PS1 | 1.024 registros × 64 B en escritorio; un bloque PS1 son 8 KB | Alto para PS1 |
-| 10 | Colisión basta | rectángulos/AABB, sin barrido, sin hash espacial; interiores sin colisión de paredes | Medio |
-| 11 | IA y NPC limitados | enemigos por proximidad, vecinos por interpolación, sin pathfinding | Medio |
-| 12 | Animación sin esqueleto en runtime | keyframes horneados; `bone_id` reservado | Medio |
-| 13 | Sin scripting ni datos externos | misiones/NPCs en C | Medio |
-| 14 | Pipeline de assets incompleto | MWPK con RLE; solo modelos se cargan del pack | Medio |
-| 15 | Sin herramientas de autor | no hay editor ni compilador de mapas | Medio |
-| 16 | Tests manuales y monolíticos | todo en `main_headless.c` (1.489 líneas); sin fuzz ni hashes de regresión | Medio |
-| 17 | Sin perfilado del build | `-O2` fijo; sin LTO/PGO; sin mapa de tamaños | Bajo/Medio |
-| 18 | Memoria de streaming mejorable | `mw_cell` = 14 B; 36 slots | Bajo/Medio |
-| 19 | Audio de DOS limitado | altavoz de PC; sin SB/AdLib ni música | Medio |
-| 20 | Sin control de versiones detectado en el árbol | entorno sin git | Bajo, pero recomendable |
+| 1 | No performance or per-subsystem memory metrics | only `mw_arena_peak`; no time/overdraw counters | High: cannot optimize without measuring |
+| 2 | Rasterizer with 64-bit divisions in the hot loop | `mw_render.c`: `fx_div` per scanline in `edge_sample`, 5 divisions per span, fog division per pixel | High: dominant cost on 486/PS1 |
+| 3 | Camera basis recomputed per vertex | `mw_camera_view` → `view_of_dir` → `camera_basis` (sin/cos) for every triangle vertex | High and easy to fix |
+| 4 | No fast acceptance of triangles inside portal region | `emit_view_poly` clips against all edges even if the triangle is completely inside | Medium |
+| 5 | Monolithic `mw_app.c` (3,430 lines) | demos, HUD, scenes, UI, and saving in one file | High for maintainability |
+| 6 | No file/save HAL | `fopen/fread/fwrite` in `mw_stream.c`, `mw_model.c`, `mw_texture.c`, `mw_pack.c` | High for ports (CD, memory card, N64) |
+| 7 | No console backend | PS1/Saturn/N64/Dreamcast: HAL ready, backend pending | High: this is the project goal |
+| 8 | No asset endianness policy | MDL3 is cast zero-copy; N64 is big-endian | High for N64 |
+| 9 | Save too large for PS1 memory card | 1,024 records × 64 B on desktop; one PS1 block is 8 KB | High for PS1 |
+| 10 | Coarse collision | rectangles/AABB, no sweeping, no spatial hash; interiors lack wall collision | Medium |
+| 11 | Limited AI and NPCs | enemies by proximity, townsfolk by interpolation, no pathfinding | Medium |
+| 12 | Animation without runtime skeleton | baked keyframes; `bone_id` reserved | Medium |
+| 13 | No scripting or external data | missions/NPCs hardcoded in C | Medium |
+| 14 | Incomplete asset pipeline | MWPK with RLE; only models are loaded from the pack | Medium |
+| 15 | No authoring tools | no editor or map compiler | Medium |
+| 16 | Manual and monolithic tests | everything in `main_headless.c` (1,489 lines); no fuzz or regression hashes | Medium |
+| 17 | No build profiling | fixed `-O2`; no LTO/PGO; no size map | Low/Medium |
+| 18 | Streaming memory can be improved | `mw_cell` = 14 B; 36 slots | Low/Medium |
+| 19 | Limited DOS audio | PC speaker; no SB/AdLib or music | Medium |
+| 20 | No version control detected in tree | environment without git | Low, but recommended |
 
 ---
 
-## 2. Principios del plan
+## 2. Plan Principles
 
-1. **Medir antes de tocar**: ninguna optimización entra sin un benchmark
-   reproducible y una comparación contra la línea base.
-2. **Primero la plataforma, luego el contenido**: el port PS1 condiciona el
-   presupuesto de todo lo demás.
-3. **No romper la referencia**: el rasterizador software y los tests de
-   determinismo siguen siendo la verdad; los backends de consola deben
-   producir la misma lógica.
-4. **Una cosa a la vez**: no mezclar optimización, refactor y features en el
-   mismo cambio.
-5. **El juego no vive en el motor**: reglas, misiones y datos salen de `game/`
-   hacia módulos y archivos.
-
----
-
-## 3. Fases
-
-### F0 — Medir y blindar (P0, ~1 semana)
-
-**Objetivo:** línea base de rendimiento, memoria y regresión visual.
-
-Trabajo:
-
-- `mw_profile`: contadores por frame y por subsistema (render, simulación,
-  streaming, audio, UI): ticks, triángulos, spans, píxeles sombreados,
-  píxeles pasados por z-test y escritos (overdraw), divisiones, pico de
-  memoria.
-- `--bench` en headless: escenas fijas (isla, planetas, streaming, mazmorra,
-  poblado) y salida CSV para comparar entre versiones/plataformas.
-- Replay determinista de entrada (misma semilla + mismas acciones = mismo
-  frame) para tests y para reproducir bugs.
-- Hashes de las capturas PPM (`make regress`) para detectar cambios visuales
-  no intencionados.
-- Build de desarrollo con ASan/UBSan en Windows y fuzz mínimo de los
-  cargadores MDL3, MWTX, MWPK y guardado v3 (datos corruptos no deben
-  desbordar ni colgar).
-- Tabla de línea base en este documento: FPS y ms por subsistema en Windows
-  y DOSBox.
-
-**Aceptación:** un comando da las métricas; cada cambio posterior se compara
-contra ese baseline; los loaders sobreviven a entradas truncadas/aleatorias.
+1. **Measure before touching**: no optimization enters without a reproducible
+   benchmark and a comparison against the baseline.
+2. **Platform first, then content**: the PS1 port constrains the budget for
+   everything else.
+3. **Do not break the reference**: the software rasterizer and determinism tests
+   remain the source of truth; console backends must produce the same logic.
+4. **One thing at a time**: do not mix optimization, refactoring, and features
+   in the same change.
+5. **The game does not live in the engine**: rules, quests, and data move out of
+   `game/` into modules and external files.
 
 ---
 
-### F1 — Optimizar el rasterizador y el overdraw (P0, ~2–3 semanas)
+## 3. Phases
 
-**Objetivo:** bajar el coste por triángulo/píxel en el renderer software, que
-es el denominador común de DOS y PS1.
+### F0 — Measure and harden (P0, ~1 week)
 
-Trabajo, por orden de coste/beneficio:
+**Goal:** baseline for performance, memory, and visual regression.
 
-1. **Cachear la base de cámara una vez por frame** (`mw_render_begin`) y usarla
-   en `mw_camera_view`/`view_of_dir`. Elimina 4 lookups de seno y ~6
-   multiplicaciones por vértice.
-2. **Gradientes de atributos por triángulo**: en mapeado afín `du/dx`, `dv/dx`,
-   `dshade/dx`, `dfog/dx` y `d(1/z)/dx` son constantes por triángulo. Sustituye
-   las 5 divisiones por span por un único cálculo por triángulo.
-3. **Recorrido incremental de aristas (DDA)**: elimina `fx_div` por scanline
-   en `edge_sample`; interpola las aristas con sumas.
-4. **Umbral de niebla incremental por span**: saca la división
-   `fg * 64 / (15 * FX_ONE)` del bucle por píxel.
-5. **Índices por puntero**: recorrer fila y z-buffer con punteros incrementales
-   en vez de `y * MW_SCREEN_W + x`; dither de la fila precalculado.
-6. **Aceptación rápida por triángulo** contra la región convexa: si el bbox o
-   los 3 vértices están dentro, saltar el recorte de Sutherland–Hodgman.
-7. **Limpieza de z-buffer por región** (o cielo como valor de clear) en vez de
-   borrar siempre 128 KB.
-8. **Overdraw**: medir primero; después ordenar opacos de cerca a lejos para
-   que el z-buffer descarte más, y valorar span buffer/OT en software si sigue
-   doliendo.
-9. Opcional: mapeado con corrección de perspectiva como opción de calidad
-   (la PS1 usa afín a propósito; mantenerlo como defecto).
+Work:
 
-**Aceptación:** mismas imágenes (salvo diferencias de dithering documentadas),
-≈25–40 % menos ciclos por frame en el benchmark de DOSBox, sin regresiones en
+- `mw_profile`: per-frame and per-subsystem counters (render, simulation,
+  streaming, audio, UI): ticks, triangles, spans, shaded pixels, pixels passing
+  z-test and written (overdraw), divisions, peak memory.
+- `--bench` in headless: fixed scenes (island, planets, streaming, dungeon,
+  town) and CSV output to compare across versions/platforms.
+- Deterministic input replay (same seed + same actions = same frame) for tests
+  and bug reproduction.
+- Hashes of PPM captures (`make regress`) to detect unintended visual changes.
+- Development build with ASan/UBSan on Windows and minimal fuzzing for the MDL3,
+  MWTX, MWPK, and v3 save loaders (corrupt data must not overflow or hang).
+- Baseline table in this document: FPS and ms per subsystem on Windows and
+  DOSBox.
+
+**Acceptance:** one command outputs the metrics; every subsequent change is
+compared against that baseline; loaders survive truncated/random inputs.
+
+---
+
+### F1 — Optimize the rasterizer and overdraw (P0, ~2–3 weeks)
+
+**Goal:** lower the per-triangle/per-pixel cost in the software renderer, which
+is the common denominator for DOS and PS1.
+
+Work, ordered by cost/benefit:
+
+1. **Cache camera basis once per frame** (`mw_render_begin`) and use it in
+   `mw_camera_view`/`view_of_dir`. Eliminates 4 sine lookups and ~6
+   multiplications per vertex.
+2. **Per-triangle attribute gradients**: with affine mapping `du/dx`, `dv/dx`,
+   `dshade/dx`, `dfog/dx`, and `d(1/z)/dx` are constant per triangle. Replaces
+   the 5 divisions per span with a single calculation per triangle.
+3. **Incremental edge stepping (DDA)**: eliminates `fx_div` per scanline in
+   `edge_sample`; interpolates edges with additions.
+4. **Incremental fog threshold per span**: pulls the
+   `fg * 64 / (15 * FX_ONE)` division out of the per-pixel loop.
+5. **Pointer indexing**: walk framebuffer rows and z-buffer with incremental
+   pointers instead of `y * MW_SCREEN_W + x`; precomputed row dither.
+6. **Fast triangle acceptance** against the convex region: if the bbox or all 3
+   vertices are inside, skip Sutherland–Hodgman clipping.
+7. **Region-based z-buffer clear** (or sky as the clear value) instead of
+   always clearing 128 KB.
+8. **Overdraw**: measure first; then sort opaques front-to-back so the z-buffer
+   rejects more, and evaluate a software span buffer/OT if it still hurts.
+9. Optional: perspective-correct mapping as a quality option (PS1 intentionally
+   uses affine; keep it as the default).
+
+**Acceptance:** identical images (apart from documented dithering differences),
+~25–40% fewer cycles per frame in the DOSBox benchmark, no regressions in
 `make test`.
 
 ---
 
-### F2 — Arquitectura: motor/juego y HAL de plataforma (P0, ~2 semanas)
+### F2 — Architecture: engine/game and platform HAL (P0, ~2 weeks)
 
-**Objetivo:** que el mismo código pueda compilar para Win32, DOS, PS1,
-Dreamcast y N64 sin meter plataforma en `world/` ni en `game/`.
+**Goal:** allow the same code to compile for Win32, DOS, PS1, Dreamcast, and
+N64 without pulling platform code into `world/` or `game/`.
 
-Trabajo:
+Work:
 
-- Interfaz `mw_game` (`init`, `update`, `render`, `save`, `config`) y mover las
-  demos a `games/` (M0 del roadmap). `mw_app.c` queda como capa fina de
-  arranque.
-- `mw_platform` con HAL de **archivo** (abrir/leer/escribir/buscar), **tiempo**,
-  **input**, **audio**, **guardado** y **pack**. Quitar `stdio` de
-  `render/`, `world/` y `game/`.
-- Perfiles por plataforma en `mw_config`/headers: resolución, slots de
-  streaming, arena de modelos, features activas, límites de memoria.
-- **Política de endianness**: MDL3/MWTX son bloques cero-copia; para N64
-  (big-endian) definir si el conversor emite variante big-endian o si el
-  cargador hace un paso de byte-swap. El guardado ya es little-endian campo a
-  campo, y MWPK ya lee los campos multibyte de forma endian-safe.
-- Romper `main_headless.c` en módulos de test (`tests/`) y `mw_app.c` en
-  módulos de escena/UI.
-- `-Werror` opcional, `static_assert` de presupuestos de memoria y tamaño de
-  estructuras.
-- Control de versiones + script de CI local (`scripts/ci.ps1`): build Windows,
-  build DOS, `make test`, `make regress`, benchmarks.
+- `mw_game` interface (`init`, `update`, `render`, `save`, `config`) and move
+  demos into `games/` (M0 in the roadmap). `mw_app.c` becomes a thin startup
+  layer.
+- `mw_platform` with HAL for **file** (open/read/write/seek), **time**,
+  **input**, **audio**, **save**, and **pack**. Remove `stdio` from `render/`,
+  `world/`, and `game/`.
+- Per-platform profiles in `mw_config`/headers: resolution, streaming slots,
+  model arena, active features, memory limits.
+- **Endianness policy**: MDL3/MWTX are zero-copy blocks; for N64 (big-endian)
+  decide whether the converter emits a big-endian variant or the loader performs
+  a byte-swap pass. Saves are already little-endian field by field, and MWPK
+  already reads multibyte fields in an endian-safe manner.
+- Split `main_headless.c` into test modules (`tests/`) and `mw_app.c` into
+  scene/UI modules.
+- Optional `-Werror`, `static_assert` for memory budgets and struct sizes.
+- Version control + local CI script (`scripts/ci.ps1`): Windows build, DOS
+  build, `make test`, `make regress`, benchmarks.
 
-**Aceptación:** `render/`, `world/` y `game/` no abren archivos directamente;
-todos los tests siguen pasando; el binario DOS y el de Windows comparten la
-lógica de juego.
+**Acceptance:** `render/`, `world/`, and `game/` do not open files directly;
+all tests keep passing; DOS and Windows binaries share the game logic.
 
 ---
 
-### F3 — Port PS1 (P1, ~4–6 semanas)
+### F3 — PS1 Port (P1, ~4–6 weeks)
 
-**Objetivo:** primera consola real, y la de menor presupuesto (2 MB, sin
-z-buffer, R3000A 33 MHz).
+**Goal:** first real console, and the one with the tightest budget (2 MB, no
+z-buffer, 33 MHz R3000A).
 
-Trabajo:
+Work:
 
-- Backend de vídeo: ordering table, primitivas de polígono texturizado y
-  sprite, doble buffer, 320×240, texturas 8bpp/4bpp con CLUT en VRAM.
-- Transformación con GTE (encaja con el punto fijo actual), proyección y
+- Video backend: ordering table, textured polygon and sprite primitives, double
+  buffering, 320×240, 8bpp/4bpp textures with CLUT in VRAM.
+- Transformation with GTE (matches current fixed-point), projection, and
   culling.
-- Input por SIO, temporizador, CD-ROM y **memory card** para guardar.
-- Perfil de presupuesto PS1: 9 slots de streaming (como DOS), 128–256
-  registros, arena de modelos de ~96–128 KB, sin z-buffer (OT), audio SPU.
-- **Guardado compacto**: un bloque de memory card son 8 KB; el guardado actual
-  no cabe. Diseñar formato delta/RLE por registros válidos o guardado
-  multi-bloque con validación.
-- Streaming desde CD si se usa MWPK en imagen.
-- Audio: ADPCM/SPU o efectos cortos.
-- Validación en emulador (DuckStation / PCSX-Redux) y, si hay hardware, en real.
+- Input over SIO, timer, CD-ROM, and **memory card** for saving.
+- PS1 budget profile: 9 streaming slots (like DOS), 128–256 records, ~96–128 KB
+  model arena, no z-buffer (OT), SPU audio.
+- **Compact save**: one memory card block is 8 KB; the current save does not
+  fit. Design a delta/RLE format over valid records or a validated multi-block
+  save.
+- Streaming from CD if MWPK is placed on the disc image.
+- Audio: ADPCM/SPU or short sound effects.
+- Validation in emulator (DuckStation / PCSX-Redux) and, if available, real
+  hardware.
 
-**Aceptación:** demo jugable (isla + poblado + mazmorra) a 20 FPS en emulador,
-guardado/carga en memory card, cero asignación dinámica en runtime.
-
----
-
-### F4 — Gameplay y contenido (P1, ~4–6 semanas)
-
-**Objetivo:** que el mundo se sienta vivo y el bucle de juego sea completo.
-
-Trabajo:
-
-- Colisión: cápsula/AABB con barrido contra terreno, paredes y objetos; hash
-  espacial para consultas; colisión fina en interiores.
-- IA: máquina de estados, percepción, pathfinding por grid/portal graph,
-  persistencia individual de NPCs y enemigos.
-- Animación de personajes: partes rígidas por hueso o skinning software por
-  vértice; sprites direccionales.
-- RPG: inventario/equipo completo, tiendas, magia, diálogo ramificado,
-  facciones, consecuencias.
-- Puertas animadas, más variantes de mazmorra y de jefe.
-- Datos de misión/NPC fuera del C (enlaza con F5).
-
-**Aceptación:** bucle completo pueblo → misión → mazmorra → recompensa →
-guardar; 50 NPCs en el poblado sin bajar de 20 FPS en DOS.
+**Acceptance:** playable demo (island + town + dungeon) at 20 FPS in emulator,
+memory card save/load, zero dynamic allocation at runtime.
 
 ---
 
-### F5 — Datos, scripting y herramientas (P2, ~4–6 semanas)
+### F4 — Gameplay and content (P1, ~4–6 weeks)
 
-**Objetivo:** crear contenido sin recompilar.
+**Goal:** make the world feel alive and complete the game loop.
 
-Trabajo:
+Work:
 
-- VM de bytecode pequeña y determinista con eventos (`on_enter`, `on_use`,
-  `on_tick`, `on_dialogue`).
-- Formatos de datos para NPCs, objetos, diálogos, misiones y facciones, con
-  validador que falle limpio ante datos inválidos.
-- Editor de escritorio (Dear ImGui) y compilador de mapas/exportador.
-- Pipeline de assets: LZSS además de RLE, texturas/sprites/fuentes/sonidos en
-  MWPK, manifiesto y verificador de presupuesto.
-- Localización de textos.
+- Collision: swept capsule/AABB against terrain, walls, and objects; spatial
+  hash for queries; fine collision in interiors.
+- AI: state machine, perception, grid/portal-graph pathfinding, per-entity
+  persistence for NPCs and enemies.
+- Character animation: rigid bone parts or software vertex skinning;
+  directional sprites.
+- RPG: full inventory/equipment, shops, magic, branching dialogue, factions,
+  consequences.
+- Animated doors, more dungeon variants, and boss variants.
+- Quest/NPC data moved out of C (links into F5).
 
-**Aceptación:** una misión y un NPC completos creados solo con datos; el juego
-detecta datos inválidos sin romperse.
-
----
-
-### F6 — Escala visual, audio y otros ports (P2, continuo)
-
-- Render: luz puntual por vértice, ciclo día/noche, clima, agua semitransparente
-  por dithering, anillo de horizonte lejano, LOD de entidades, mipmaps y
-  paginación de texturas.
-- Audio: mezclador con más voces, tracker con samples, Sound Blaster/AdLib en
-  DOS, SPU en PS1.
-- Ports tras PS1: Dreamcast (KallistiOS/GLdc) → N64 (libdragon) → Saturn por
-  último. Vulkan en escritorio es opcional y no bloquea nada.
+**Acceptance:** full loop town → quest → dungeon → reward → save; 50 NPCs in
+town without dropping below 20 FPS on DOS.
 
 ---
 
-## 4. Quick wins (bajo esfuerzo, alto retorno)
+### F5 — Data, scripting, and tools (P2, ~4–6 weeks)
 
-| Acción | Dónde | Ganancia esperada |
+**Goal:** create content without recompiling.
+
+Work:
+
+- Small, deterministic bytecode VM with events (`on_enter`, `on_use`, `on_tick`,
+  `on_dialogue`).
+- Data formats for NPCs, items, dialogues, quests, and factions, with a
+  validator that fails cleanly on invalid data.
+- Desktop editor (Dear ImGui) and map compiler/exporter.
+- Asset pipeline: LZSS in addition to RLE, textures/sprites/fonts/sounds in
+  MWPK, manifest, and budget verifier.
+- Text localization.
+
+**Acceptance:** a complete quest and NPC authored purely from data; the game
+detects invalid data without crashing.
+
+---
+
+### F6 — Visual scale, audio, and other ports (P2, ongoing)
+
+- Render: per-vertex point light, day/night cycle, weather, dithered
+  semi-transparent water, distant horizon ring, entity LOD, mipmaps, and texture
+  paging.
+- Audio: mixer with more voices, sample-based tracker, Sound Blaster/AdLib on
+  DOS, SPU on PS1.
+- Ports after PS1: Dreamcast (KallistiOS/GLdc) → N64 (libdragon) → Saturn last.
+  Vulkan on desktop is optional and blocks nothing.
+
+---
+
+## 4. Quick Wins (low effort, high return)
+
+| Action | Where | Expected Gain |
 |---|---|---|
-| Cachear base de cámara por frame | `mw_render.c` | Alta (por vértice) |
-| Gradientes afines por triángulo | `mw_render.c` | Alta |
-| DDA de aristas | `mw_render.c` | Alta |
-| División de niebla fuera del píxel | `mw_render.c` | Media/Alta |
-| Aceptación rápida triángulo↔región | `mw_render.c` | Media |
-| `-flto` y PGO en release de PC | `Makefile` | 5–15 % |
-| Compactar `mw_cell` 14→12 B | `mw_terrain.h` | ~14 % de caché de streaming |
-| Ordenar triángulos MDL3 por textura al convertir | `tools/mw_conv.py` | Menos cambios de textura |
-| Recorte previo en `mw_fb_rect`/HUD | `mw_render.c` | Bajo/Medio |
-| `static_assert` de presupuestos | varios | Evita regresiones |
+| Cache camera basis per frame | `mw_render.c` | High (per vertex) |
+| Affine gradients per triangle | `mw_render.c` | High |
+| Edge DDA | `mw_render.c` | High |
+| Fog division out of pixel loop | `mw_render.c` | Medium/High |
+| Fast triangle↔region acceptance | `mw_render.c` | Medium |
+| `-flto` and PGO in PC release | `Makefile` | 5–15% |
+| Compact `mw_cell` 14→12 B | `mw_terrain.h` | ~14% streaming cache |
+| Sort MDL3 triangles by texture at conversion time | `tools/mw_conv.py` | Fewer texture switches |
+| Pre-clip in `mw_fb_rect`/HUD | `mw_render.c` | Low/Medium |
+| Budget `static_assert`s | several | Prevents regressions |
 
 ---
 
-## 5. Orden recomendado
+## 5. Recommended Order
 
 ```text
-F0 (medir) ──► F1 (rasterizador) ──► F2 (arquitectura/HAL) ──► F3 (PS1)
-                                                   │
-                                                   ├──► F4 (gameplay)
-                                                   └──► F5 (datos/herramientas)
-                                                              │
-                                                              └──► F6 (visual/audio/ports)
+F0 (measure) ──► F1 (rasterizer) ──► F2 (architecture/HAL) ──► F3 (PS1)
+                                                     │
+                                                     ├──► F4 (gameplay)
+                                                     └──► F5 (data/tools)
+                                                                │
+                                                                └──► F6 (visual/audio/ports)
 ```
 
-Reglas:
+Rules:
 
-- No empezar el port PS1 sin F0 y F2: sin métricas y sin HAL se multiplica el
-  trabajo.
-- No añadir contenido grande antes de F5: sin datos ni herramientas se
-  vuelve inmantenible.
-- F4 y F5 pueden solaparse con F3 si hay manos suficientes, pero no se
-  mezclan en el mismo cambio.
+- Do not start the PS1 port without F0 and F2: without metrics and HAL the work
+  multiplies.
+- Do not add large content before F5: without data and tools it becomes
+  unmaintainable.
+- F4 and F5 can overlap with F3 if enough hands are available, but do not mix
+  them in the same change.
 
 ---
 
-## 6. Riesgos y mitigaciones
+## 6. Risks and Mitigations
 
-| Riesgo | Mitigación |
+| Risk | Mitigation |
 |---|---|
-| Scope creep | Una fase a la vez; criterio de aceptación escrito antes de empezar |
-| Memoria PS1 (2 MB) | Perfil PS1 con presupuestos del nivel DOS; `static_assert` y contador de pico |
-| Sin z-buffer en PS1 | OT ordenada por profundidad; opacos antes que transparentes; portales por orden de sector |
-| Overdraw en software | Medirlo en F0; LOD, niebla agresiva, orden frontal y oclusión |
-| Endianness N64 | Política explícita en F2 y variante de assets o swap de carga |
-| Guardado en memory card | Formato compacto validado en F3 |
-| Contenido y autoría | Editor + validador en F5 antes de producir un mundo grande |
-| Regresiones de rendimiento | Baseline de F0 en CI |
-| Pruebas solo en emulador | Buscar hardware real cuando haya backend estable |
+| Scope creep | One phase at a time; acceptance criteria written before starting |
+| PS1 memory (2 MB) | PS1 profile with DOS-level budgets; `static_assert` and peak counter |
+| No z-buffer on PS1 | Depth-sorted OT; opaques before transparents; portals by sector order |
+| Overdraw in software | Measure in F0; LOD, aggressive fog, front-to-back order, and occlusion |
+| N64 endianness | Explicit policy in F2 and asset variant or load-time swap |
+| Memory card saves | Compact validated format in F3 |
+| Content and authoring | Editor + validator in F5 before producing a large world |
+| Performance regressions | F0 baseline in CI |
+| Emulator-only testing | Seek real hardware once a backend is stable |
 
 ---
 
-## 7. Qué no hacer ahora
+## 7. What Not to Do Right Now
 
-- Vulkan (la HAL lo admite; no aporta al objetivo retro).
-- Animación esquelética compleja, ragdoll o física de objetos.
-- Multijugador.
-- Ports a consolas de 8 bits.
-- Más escenas de demo antes de medir y refactorizar.
-- Editor antes de definir formatos de datos.
-- Un Daggerfall completo: primero la vertical slice.
+- Vulkan (the HAL allows it; it does not help the retro target).
+- Complex skeletal animation, ragdolls, or physics objects.
+- Multiplayer.
+- Ports to 8-bit consoles.
+- More demo scenes before measuring and refactoring.
+- Editor before defining data formats.
+- A full Daggerfall: vertical slice first.
 
 ---
 
-## 8. Métricas de éxito
+## 8. Success Metrics
 
-| Métrica | Objetivo |
+| Metric | Target |
 |---|---|
-| FPS en escena de referencia | ≥ 20 en PS1 emulada; ≥ 25 en DOS; 60 en Windows |
-| Tiempo por subsistema | conocido y estable por frame |
-| Pico de memoria | < 1,5 MB en PS1; < 4 MB en DOS 8 MB |
-| Overdraw | medido y con tendencia a la baja |
-| Determinismo | mismos hashes con misma semilla y entradas |
-| Loaders | 0 fallos con fuzz de entradas corruptas |
-| Ports | misma lógica en Win32, DOS y PS1 sin `#ifdef` en `game/` |
-| Contenido | una misión y un NPC creados sin recompilar |
+| FPS in reference scene | ≥ 20 on emulated PS1; ≥ 25 on DOS; 60 on Windows |
+| Time per subsystem | known and stable per frame |
+| Peak memory | < 1.5 MB on PS1; < 4 MB on 8 MB DOS |
+| Overdraw | measured and trending down |
+| Determinism | identical hashes with same seed and inputs |
+| Loaders | 0 failures under corrupt-input fuzzing |
+| Ports | same logic on Win32, DOS, and PS1 with no `#ifdef` in `game/` |
+| Content | one quest and one NPC created without recompiling |
 
 ---
 
-## 9. Estado de ejecución (ronda 1)
+## 9. Execution Status (Round 1)
 
-### 9.1 F0 — Medir (en marcha, base lista)
+### 9.1 F0 — Measure (in progress, foundation ready)
 
-Hecho:
+Done:
 
-- `src/core/mw_profile.*`: tiempo por subsistema y contadores de render
-  (spans, píxeles sombreados, z-testados y escritos).
-- Contadores en el rasterizador (`mw_render.c`).
-- `--bench` en headless: renderiza cada frame, imprime CSV y el hash FNV-1a
-  del framebuffer; reloj QPC de alta resolución en Windows.
-- `scripts/bench.ps1` con `-Check` / `-UpdateGolden` y
-  `tests/bench_golden.txt` para regresión visual.
-- `--fuzztest`: MDL3 truncado/corrupto y guardado v3 truncado/corrupto sin
-  desbordar ni colgar.
-- `make bench` y `scripts/ci.ps1` (build + tests + regresión + DOS).
+- `src/core/mw_profile.*`: per-subsystem timing and render counters (spans,
+  shaded pixels, z-tested and written pixels).
+- Counters in the rasterizer (`mw_render.c`).
+- `--bench` in headless: renders each frame, prints CSV and the FNV-1a hash of
+  the framebuffer; high-resolution QPC clock on Windows.
+- `scripts/bench.ps1` with `-Check` / `-UpdateGolden` and
+  `tests/bench_golden.txt` for visual regression.
+- `--fuzztest`: truncated/corrupt MDL3 and truncated/corrupt v3 save without
+  overflowing or hanging.
+- `make bench` and `scripts/ci.ps1` (build + tests + regression + DOS).
 
-Pendiente:
+Pending:
 
-- Línea base ejecutada en DOSBox (aquí solo hay Windows x64).
-- Timing fino de streaming/audio/UI y replay de entrada completo.
-- Build con ASan/UBSan (MinGW no lo trae de serie en este entorno).
+- Baseline run executed in DOSBox (only Windows x64 is available here).
+- Fine-grained timing for streaming/audio/UI and full input replay.
+- ASan/UBSan build (MinGW does not ship it by default in this environment).
 
-### 9.2 Línea base de rendimiento
+### 9.2 Performance Baseline
 
-Windows x64, rasterizador software, 320×200, 60 frames por escena. Los
-tiempos varían ±10 % entre ejecuciones; los contadores y hashes son
-deterministas. No son comparables directamente con DOS/PS1.
+Windows x64, software rasterizer, 320×200, 60 frames per scene. Times vary ±10%
+across runs; counters and hashes are deterministic. Not directly comparable to
+DOS/PS1.
 
-| Escena | Antes de F1 (µs/frame) | Después de F1 (µs/frame) | Mejora |
+| Scene | Before F1 (µs/frame) | After F1 (µs/frame) | Improvement |
 |---|---:|---:|---:|
-| 0 isla | 983 | 759 | −23 % |
-| 1 portales | 376 | 250 | −33 % |
-| 2 planetas | 442 | 387 | −12 % |
-| 3 modelos | 832 | 574 | −31 % |
-| 4 mundo vivo | 1.089 | 935 | −14 % |
-| 5 streaming/RPG | 1.663 | 1.317 | −21 % |
+| 0 island | 983 | 759 | −23% |
+| 1 portals | 376 | 250 | −33% |
+| 2 planets | 442 | 387 | −12% |
+| 3 models | 832 | 574 | −31% |
+| 4 living world | 1,089 | 935 | −14% |
+| 5 streaming/RPG | 1,663 | 1,317 | −21% |
 
-En la escena 5 el overdraw medido es 1,46× (la más alta). En DOS/PS1 la
-ganancia de F1 debe ser mayor porque se eliminan divisiones de 64 bits que
-allí cuestan decenas de ciclos.
+In scene 5 measured overdraw is 1.46× (the highest). On DOS/PS1 the F1 gain
+should be larger because 64-bit divisions are eliminated, which cost dozens of
+cycles there.
 
-### 9.3 F1 — Rasterizador (núcleo completado)
+### 9.3 F1 — Rasterizer (core completed)
 
-Hecho:
+Done:
 
-- Base de cámara cacheada una vez por frame (antes: por vértice).
-- Gradiente de plano por triángulo para u, v, shade, niebla y 1/z: 5
-  divisiones por atributo y triángulo en vez de 5 por span.
-- Aristas con DDA: sin división por scanline.
-- Umbral de niebla incremental por span: sin división por píxel.
-- Punteros de fila para framebuffer, z-buffer y dither.
-- Aceptación/rechazo rápido de triángulos contra la región convexa de
-  portal (la escena 1 pasó de 20.940 a 13.500 draw calls).
+- Camera basis cached once per frame (previously: per vertex).
+- Per-triangle plane gradient for u, v, shade, fog, and 1/z: 5 divisions per
+  attribute per triangle instead of 5 per span.
+- Edge stepping with DDA: no division per scanline.
+- Incremental fog threshold per span: no division per pixel.
+- Row pointers for framebuffer, z-buffer, and dither.
+- Fast accept/reject of triangles against the convex portal region (scene 1
+  dropped from 20,940 to 13,500 draw calls).
 
-Verificación: contadores de cobertura dentro del ±0,04 % del renderer
-anterior; 0,07–1,9 % de píxeles difieren (redondeo de textura/sombreado en
-bordes). Los hashes de `tests/bench_golden.txt` se actualizaron.
+Verification: coverage counters within ±0.04% of the previous renderer;
+0.07–1.9% of pixels differ (texture/shading rounding on edges). Hashes in
+`tests/bench_golden.txt` were updated.
 
-Pendiente: limpieza de z-buffer por región, orden front-to-back para
-overdraw y banco de pruebas en DOSBox.
+Pending: region-based z-buffer clear, front-to-back order for overdraw, and
+DOSBox benchmark run.
 
-### 9.4 F2 — Arquitectura (en marcha)
+### 9.4 F2 — Architecture (in progress)
 
-Hecho:
+Done:
 
-- `mw_file`: HAL de archivos con backend stdio en PC/DOS y backend nulo en
-  PS1 (allí el libc no expone `FILE`); CD-ROM o memory card se instalan con
-  `mw_file_set_backend`.
-- Migrados a la HAL: `mw_pack`, `mw_model`, `mw_texture` y el guardado v3 de
+- `mw_file`: file HAL with stdio backend on PC/DOS and null backend on PS1
+  (where libc does not expose `FILE`); CD-ROM or memory card backends are
+  installed with `mw_file_set_backend`.
+- Migrated to the HAL: `mw_pack`, `mw_model`, `mw_texture`, and v3 save in
   `mw_stream`.
-- `mw_platform.h`: detección de Win32/DOS/PS1 y perfil `MW_PLATFORM_LOW_MEM`
-  (sustituye los `#ifdef __DJGPP__` dispersos).
-- `mw_endian.h`: detección de endianness, helpers de swap y lectores LE.
-  Política documentada: MDL3 es cero-copia y exige el endianness del host;
-  el guardado, MWPK y MWTX ya son portables.
-- `static_assert` de presupuesto de `mw_cell`, `WERROR=1` en los Makefiles,
+- `mw_platform.h`: detection of Win32/DOS/PS1 and `MW_PLATFORM_LOW_MEM` profile
+  (replaces scattered `#ifdef __DJGPP__`).
+- `mw_endian.h`: endianness detection, swap helpers, and LE readers. Documented
+  policy: MDL3 is zero-copy and requires host endianness; saves, MWPK, and MWTX
+  are already portable.
+- `static_assert` for `mw_cell` budget, `WERROR=1` in Makefiles,
   `scripts/ci.ps1`.
 
-Pendiente: interfaz `mw_game` y separación de `mw_app.c`, división de los
-tests de `main_headless.c`, perfiles completos de plataforma y backend de
-archivos de consola (CD/memory card).
+Pending: `mw_game` interface and splitting `mw_app.c`, splitting tests out of
+`main_headless.c`, full platform profiles, and console file backends (CD/memory
+card).
 
-### 9.5 F3 — PS1 (primer hito)
+### 9.5 F3 — PS1 (first milestone)
 
-Hecho:
+Done:
 
-- `Makefile.ps1` con la toolchain de PSn00bSDK 0.24, flags oficiales
-  (R3000A, soft-float, `-G8`, `$gp`-relative) y enlazado con `exe.ld`.
-- `src/platform/ps1/main_ps1.c`: inicialización de GPU/pad, bucle de juego,
-  lectura de mando mapeada a `mw_input`, presentación del framebuffer 8bpp
-  del motor como imagen 15bpp en VRAM con doble buffer.
-- Perfil PS1 de memoria vía `MW_PLATFORM_LOW_MEM` (9 slots de streaming,
-  256 registros, 1 slot de modelo, 4 escenas).
-- El ELF de PS1 mide ~1,17 MB (text+data+bss): cabe en los 2 MB de RAM.
+- `Makefile.ps1` using the PSn00bSDK 0.24 toolchain, official flags (R3000A,
+  soft-float, `-G8`, `$gp`-relative), and linking with `exe.ld`.
+- `src/platform/ps1/main_ps1.c`: GPU/pad initialization, game loop, gamepad
+  mapping to `mw_input`, presenting the engine's 8bpp framebuffer as a 15bpp
+  image in double-buffered VRAM.
+- PS1 memory profile via `MW_PLATFORM_LOW_MEM` (9 streaming slots, 256 records,
+  1 model slot, 4 scenes).
+- The PS1 ELF measures ~1.17 MB (text+data+bss): fits in the 2 MB of RAM.
 
-Pendiente / bloqueado:
+Pending / blocked:
 
-- Backend GPU con ordering table (el bring-up actual rasteriza por software
-  en la CPU de PS1; será lento).
-- Guardado en memory card (el formato actual no cabe en un bloque de 8 KB).
-- Carga de assets desde CD con `mw_file`.
-- Audio SPU.
-- Validación en emulador/hardware: el entorno local arranca la BIOS pero no
-  ejecuta PS-EXEs ni discos sin licencia (el ejemplo oficial `hello` del SDK
-  se comporta igual), así que la ejecución visual queda pendiente.
+- GPU backend with ordering table (the current bring-up rasterizes in software
+  on the PS1 CPU; it will be slow).
+- Memory card saving (the current format does not fit in one 8 KB block).
+- Asset loading from CD via `mw_file`.
+- SPU audio.
+- Emulator/hardware validation: the local environment boots the BIOS but does
+  not run PS-EXEs or unlicensed discs (the SDK's official `hello` sample behaves
+  the same), so visual execution remains pending.
 
-### 9.11 Ronda 6
+### 9.11 Round 6
 
-- **Shader de agua (GL)**: dos capas de UV animadas, olas en el vertex shader,
-  Fresnel hacia el cielo, especular con la dirección del sol y mezcla alfa
-  (0,78; 0,92 bajo el agua) con depth-write desactivado. Corregido el atributo
-  de UV que se enviaba con 3 componentes.
-- **Planetas con montañas, mar y cráteres**: crestas ridged para cordilleras,
-  8 cratones deterministas con cuenco y borde, nivel del mar esférico con
-  superficie de agua ditherizada por parche, spawn/baliza en tierra seca,
-  vegetación solo en tierra y jugador que flota en la superficie del mar.
-  `selftest` verifica que hay mar, montañas y que se renderizan triángulos de
-  agua; `--planettest` sigue completando la vuelta.
-- **Audio**: los ejemplos arrancan silenciados (`mw_app_init`); la tecla `N`
-  activa el sonido (efectos y música).
+- **Water shader (GL):** two animated UV layers, vertex-shader waves, Fresnel
+  toward the sky, specular highlight from the sun direction, and alpha blending
+  (0.78; 0.92 underwater) with depth-write disabled. Fixed the UV attribute that
+  was being sent with 3 components.
+- **Planets with mountains, sea, and craters:** ridged crests for mountain
+  ranges, 8 deterministic craters with bowl and rim, spherical sea level with a
+  dithered water surface per patch, spawn/beacon on dry land, vegetation only on
+  land, and player floating on the sea surface. `selftest` checks that sea and
+  mountains exist and that water triangles are rendered; `--planettest` still
+  completes a full circumnavigation.
+- **Audio:** samples start muted (`mw_app_init`); the `N` key toggles sound
+  (SFX and music).
 
-### 9.12 Ronda 7
+### 9.12 Round 7
 
-- **Audio silenciado de verdad**: el mute se perdía porque `mw_audio_init()`
-  se llama después de `mw_app_init()` y ponía `g_muted = 0`. Ahora
-  `mw_audio_init` arranca silenciado por defecto con el condicional
-  `MW_AUDIO_START_MUTED` (1); `N` activa el audio. `--audiotest` comprueba el
-  estado inicial.
-- **Cráteres y montañas mejorados**: perfil radial normalizado
-  `t = (d/r)^2` con cuenco parabólico, borde elevado, pico central en los
-  cráteres grandes, radio del borde perturbado por el ruido de detalle y
-  mezcla con el terreno para "aplastar" montañas dentro del impacto.
-- **Sombreado por normales reales**: las hojas recalculan la normal del
-  terreno por diferencias de vecinos y hacen Gouraud con el sol, así las
-  laderas y las paredes de los cráteres se leen en 3D.
-- **Splatting por altura y pendiente** para elegir textura (arena bajo el mar,
-  roca en laderas, nieve en cumbres, pasto en valles), en vez de usar la
-  latitud del parche.
-- Nivel del mar ajustado a −0,6 para que existan océanos visibles sin ahogar
-  el spawn: `selftest` muestrea 256 direcciones y encuentra mar y montañas;
-  renderiza desde encima del mar y exige triángulos de agua.
+- **Audio truly muted:** muting was being lost because `mw_audio_init()` is
+  called after `mw_app_init()` and set `g_muted = 0`. Now `mw_audio_init` starts
+  muted by default via `MW_AUDIO_START_MUTED` (1); `N` enables audio.
+  `--audiotest` checks the initial state.
+- **Improved craters and mountains:** normalized radial profile `t = (d/r)^2`
+  with parabolic bowl, raised rim, central peak on large craters, rim radius
+  perturbed by detail noise, and blending with the terrain to "flatten"
+  mountains inside the impact.
+- **Shading from real normals:** leaves recompute terrain normals from neighbor
+  differences and apply Gouraud shading against the sun, so slopes and crater
+  walls read in 3D.
+- **Height-and-slope splatting** to pick textures (sand below sea level, rock on
+  slopes, snow on peaks, grass in valleys) instead of using patch latitude.
+- Sea level tuned to −0.6 so visible oceans exist without drowning spawn:
+  `selftest` samples 256 directions and finds both sea and mountains; it renders
+  from above the sea and requires water triangles.
 
-### 9.6 Corrección fuera de fase
+### 9.6 Out-of-phase fix
 
-- Backend OpenGL: los billboards (árboles, NPCs, cofres) tenían la V
-  invertida respecto al rasterizador software; ahora la fila 0 de la textura
-  va al vértice superior, igual que en software.
+- OpenGL backend: billboards (trees, NPCs, chests) had inverted V compared to the
+  software rasterizer; texture row 0 now maps to the top vertex, matching
+  software.
 
-### 9.7 Ronda 2: F4, F5 y F6 iniciadas
+### 9.7 Round 2: F4, F5, and F6 started
 
-F5 — assets y scripting:
+F5 — assets and scripting:
 
-- **LZSS en MWPK** (flag 2): decodificador en `mw_pack.c`, codificador en
-  `tools/mw_pack.py --lzss`, validación de flags excluyentes y roundtrip en
-  `--packtest`. Un modelo de 3.416 B queda en 1.306 B (62 %) y la escena
-  renderiza el mismo hash con el pack LZSS que con el archivo suelto.
-- **VM de bytecode** (`mw_script`): pila, 256 B de datos, eventos, saltos
-  relativos, `EMIT`, límite de pasos y rechazo de opcodes/underflow/saltos
-  fuera de rango. Tests en `--scripttest`.
+- **LZSS in MWPK** (flag 2): decoder in `mw_pack.c`, encoder in
+  `tools/mw_pack.py --lzss`, validation of mutually exclusive flags, and
+  roundtrip in `--packtest`. A 3,416 B model shrinks to 1,306 B (62%) and the
+  scene renders the exact same hash from the LZSS pack as from the loose file.
+- **Bytecode VM** (`mw_script`): stack, 256 B of data, events, relative jumps,
+  `EMIT`, step limit, and rejection of invalid opcodes/underflow/out-of-range
+  jumps. Tests in `--scripttest`.
 
-F4 — juego:
+F4 — game:
 
-- **Rejilla de navegación A*** (`mw_nav`, 32×32): 4 vecinos, desempate
-  determinista, sin malloc y con stamp por búsqueda. Tests en `--navtest`
-  (camino mínimo, rodeo de muro, sin ruta, determinismo, límites).
+- **A* navigation grid** (`mw_nav`, 32×32): 4-neighbor, deterministic
+  tie-breaking, no malloc, and per-search stamp. Tests in `--navtest` (shortest
+  path, wall detour, no route, determinism, bounds).
 
-F6 — escala visual:
+F6 — visual scale:
 
-- **Luz global y ciclo día/noche**: `mw_render_set_light(0..15)` aplica al
-  software y a los backends de hardware; `mw_app` la deriva de la hora del
-  mundo (`mw_town_hour`) y `--light N` permite forzarla para capturas y
-  pruebas. Por defecto a las 09:00 la luz es 15, así que la regresión visual
-  no cambia.
+- **Global light and day/night cycle:** `mw_render_set_light(0..15)` applies to
+  software and hardware backends; `mw_app` derives it from the world hour
+  (`mw_town_hour`) and `--light N` forces it for captures and tests. By default
+  at 09:00 light is 15, so visual regression does not change.
 
-### 9.8 Ronda 3
+### 9.8 Round 3
 
-- **F4**: A* conectado a la mazmorra. `mw_dungeon_update_enemies` construye
-  una rejilla 32×32 de 1,5 u (solo cuando cambia la celda del jugador o cada
-  60 frames), busca camino con presupuesto escalonado y mueve a los enemigos
-  vivos hacia el jugador a 1,5 u/s, respetando paredes, puertas y salas.
-  Verificado en `--dungeontest`: un enemigo reduce su distancia al centro de
-  la sala.
-- **F6**: agua semitransparente por dithering 50 % en el rasterizador
-  software. El agua pasa el z-test pero no escribe z, de modo que se ve el
-  fondo; la regresión visual se actualizó y sigue siendo determinista.
-- **F6**: luces puntuales por vértice (máx. 4, radio e intensidad). La
-  antorcha del jugador ilumina interiores/mazmorra y la noche; `--torch N`
-  permite apagarla o regularla. En la mazmorra, `--torch 15` sube la
-  luminancia media de la captura frente a `--torch 0` con el mismo hash de
-  geometría y contadores de cobertura idénticos.
+- **F4:** A* connected to the dungeon. `mw_dungeon_update_enemies` builds a
+  32×32 grid at 1.5 u (only when the player cell changes or every 60 frames),
+  runs pathfinding with a staggered budget, and moves living enemies toward the
+  player at 1.5 u/s while respecting walls, doors, and rooms. Verified in
+  `--dungeontest`: an enemy reduces its distance to the room center.
+- **F6:** 50% dithered semi-transparent water in the software rasterizer. Water
+  passes the z-test without writing z so the seabed shows through; visual
+  regression was updated and remains deterministic.
+- **F6:** per-vertex point lights (max 4, radius and intensity). The player's
+  torch lights interiors/dungeons and nighttime; `--torch N` toggles or tunes
+  it. In the dungeon, `--torch 15` increases average capture luminance over
+  `--torch 0` with the same geometry hash and identical coverage counters.
 
-### 9.9 Ronda 4
+### 9.9 Round 4
 
-- **F4**: RPG extendido. Maná (`mana`/`mana_max`), armadura 0..3 que reduce el
-  daño recibido y hechizo CURAR que se aprende al subir de nivel; la poción
-  restaura también maná. El panel de inventario muestra maná, armadura y
-  hechizo, con botón/tecla para curar.
-- **F4**: el estado nuevo viaja en un bloque extendido de 16 B al final del
-  guardado. Los guardados antiguos no lo traen y siguen cargando con valores
-  por defecto; el bloque base de 40 B no cambió. `--streamflow` comprueba la
-  persistencia de maná/armadura/hechizo.
-- **F4**: puertas animadas de la mazmorra (deslizamiento de ~0,5 s) con el
-  estado abierto persistente.
-- **F3**: backend de archivos de PS1 sobre la BIOS (`open/read/lseek/close`),
-  válido para CD-ROM y memory card, instalado por `main_ps1` en `mw_file`.
+- **F4:** extended RPG. Mana (`mana`/`mana_max`), armor 0..3 that reduces
+  incoming damage, and a HEAL spell learned on level up; potions also restore
+  mana. The inventory panel shows mana, armor, and spell, with a button/key to
+  heal.
+- **F4:** the new state travels in a 16 B extended block at the end of the save.
+  Older saves omit it and still load with default values; the 40 B base block
+  did not change. `--streamflow` verifies persistence of mana/armor/spell.
+- **F4:** animated dungeon doors (~0.5 s slide) with persistent open state.
+- **F3:** PS1 file backend over the BIOS (`open/read/lseek/close`), valid for
+  CD-ROM and memory card, installed by `main_ps1` into `mw_file`.
 
-### 9.10 Ronda 5: F6 y editor
+### 9.10 Round 5: F6 and editor
 
-- **Clima** (`mw_weather`): pool fijo de gotas relativas a la cámara,
-  recicladas, con lluvia o nieve determinista. Texturas procedurales de
-  lluvia/copo y `--weather clear|rain|snow`. En escena 0 la lluvia añade
-  billboards visibles y cambia el hash manteniendo el resto de contadores.
-- **Horizonte lejano**: anillo de 48 segmentos a la distancia de niebla que
-  muestrea el terreno global (`mw_stream_sample_wide`) y dibuja una banda
-  vertical totalmente nevada. Tapa el borde del mundo sin competir con los
-  chunks cercanos, que se dibujan después y pasan el z-test.
-- **Mipmaps** software: cadena 64→32→16→8 (modo 2×2 por color más frecuente),
-  selección por span según el gradiente de textura y contadores
-  `mip0..mip3` en `--bench`. En perfiles de poca memoria (DOS/PS1) se
-  mantiene un solo nivel para no gastar RAM.
-- **Editor** (`build/motor3d_editor.exe`): aplicación Win32 nativa con
-  controles estándar y sin dependencias externas. Lista `projects/*.mwproj`,
-  permite elegir tipo (mundo streaming, planetas, mazmorra, poblado,
-  interior), editar nombre/semilla/radio/slots, crear, cargar, guardar,
-  borrar, refrescar y lanzar una vista previa con `motor3d.exe`. Genera un
-  `.bat` por proyecto. Modo CLI para automatización y autotest.
+- **Weather** (`mw_weather`): fixed pool of camera-relative, recycled drops
+  with deterministic rain or snow. Procedural rain/flake textures and
+  `--weather clear|rain|snow`. In scene 0 rain adds visible billboards and
+  changes the hash while keeping all other counters unchanged.
+- **Distant horizon:** 48-segment ring at the fog distance sampling global
+  terrain (`mw_stream_sample_wide`) and drawing a vertical band fully in fog. It
+  hides the world edge without fighting nearby chunks, which draw afterward and
+  pass the z-test.
+- **Software mipmaps:** 64→32→16→8 chain (2×2 mode by most frequent color),
+  per-span selection based on texture gradient, and `mip0..mip3` counters in
+  `--bench`. Low-memory profiles (DOS/PS1) keep a single level to save RAM.
+- **Editor** (`build/motor3d_editor.exe`): native Win32 application using
+  standard controls and no external dependencies. Lists `projects/*.mwproj`, lets
+  you choose type (streaming world, planets, dungeon, town, interior), edit
+  name/seed/radius/slots, create, load, save, delete, refresh, and launch a
+  preview with `motor3d.exe`. Generates a `.bat` per project. CLI mode for
+  automation and selftest.
 
-Pendiente todavía: IA/pathfinding conectado a NPCs, tiendas y más magia;
-datos externos y editor visual avanzado; manifiesto de assets; mezclador y
-tracker de audio; ports Dreamcast/N64/Saturn. El backend GPU de PS1 y el
-guardado en memory card siguen bloqueados por la validación en emulador.
+Still pending: AI/pathfinding connected to NPCs, shops, and more magic;
+external data and advanced visual editor; asset manifest; audio mixer and
+tracker; Dreamcast/N64/Saturn ports. The PS1 GPU backend and memory card save
+remain blocked on emulator validation.
 
-### 9.13 Ronda 8: auditoría matemática y de render (diciembre 2026)
+### 9.13 Round 8: math and render audit (December 2026)
 
-Detalle completo en [`AUDITORIA_2026-12.md`](AUDITORIA_2026-12.md). Resumen:
+Full details in [`AUDITORIA_2026-12.md`](AUDITORIA_2026-12.md). Summary:
 
-- **Distancias largas**: `fx_dist2d/3d` y `mw_vec3_length` truncaban el
-  cuadrado a `fx` y fallaban a partir de ~181 u. Nuevo `fx_sqrt_d2` con raíz
-  entera de 64 bits (idéntico bit a bit para distancias cortas). Arregla
-  `flight_nearest`, el vuelo entre planetas, `planet_actors_render`, la
-  distancia al inicio en la cara opuesta y el culling de planetas lejanos.
-- **Redondeo**: `fx_round` redondea bien los negativos.
-- **Culling planetario**: comparación de horizonte en s64 (`dot_wide`); antes
-  el planeta 3 (radio 150) quedaba totalmente cullado por desbordar s32, y
-  `mw_vec3_dot` desbordaba con planetas lejanos.
-- **Render**: proyección `(coord*focal)/z` en 64 bits (sin desbordar con
-  coordenadas >256 u); planos de frustum derivados de `cam.focal`; base de
-  cámara cacheada reutilizada por `mw_camera_view`; `mw_fb_rect` recortado una
-  vez; agua planetaria proyectada sobre la esfera de mar.
-- **OpenGL**: corregida `instance_matrix` (casas/coches/barcos/avión
-  deformados o girados al revés); niebla por vértice con
-  `glFogCoordfEXT`/`glFogCoordf` (planetas lejanos visibles y streaming con
-  niebla coherente); shader de agua con niebla por vértice y sin stencil
-  residual.
-- **Mundo vivo / app**: personas recorren los 320 u del anillo (antes
-  saltaban a 256); árboles fuera de las cuatro carreteras; vuelo libre
-  normalizado en 3 ejes; wobble de ambulancias en unidades de ángulo.
-- **CLI/tests**: `--town`, `--light`, `--torch`, `--weather` en Win32;
-  `make tests` enlaza `mw_file.c` y `mw_profile.c`; `--selftest` añade
-  redondeo negativo, distancias >181, proyección lejana y planeta radio 150.
-- **Benchmark**: `tests/bench_golden.txt` regenerado (hashes 2/3/4/5
-  cambiaron por correcciones visuales intencionadas); `scripts/bench.ps1
-  -Check` OK.
+- **Long distances:** `fx_dist2d/3d` and `mw_vec3_length` truncated the square
+  to `fx` and failed past ~181 u. New `fx_sqrt_d2` with 64-bit integer square
+  root (bit-identical for short distances). Fixes `flight_nearest`,
+  inter-planet flight, `planet_actors_render`, distance-to-start on the opposite
+  hemisphere, and culling of distant planets.
+- **Rounding:** `fx_round` now rounds negatives properly.
+- **Planetary culling:** horizon comparison in s64 (`dot_wide`); previously
+  planet 3 (radius 150) was completely culled due to s32 overflow, and
+  `mw_vec3_dot` overflowed on distant planets.
+- **Render:** `(coord*focal)/z` projection in 64-bit (no overflow for
+  coordinates >256 u); frustum planes derived from `cam.focal`; cached camera
+  basis reused by `mw_camera_view`; `mw_fb_rect` clipped once; planetary water
+  projected onto the sea sphere.
+- **OpenGL:** fixed `instance_matrix` (houses/cars/boats/plane deformed or
+  turned backwards); per-vertex fog via `glFogCoordfEXT`/`glFogCoordf` (distant
+  planets visible and streaming fog consistent); water shader with per-vertex
+  fog and no residual stencil.
+- **Living world / app:** people traverse all 320 u of the ring (previously
+  wrapped at 256); trees kept off the four roads; free flight normalized on all 3
+  axes; ambulance wobble in angle units.
+- **CLI/tests:** `--town`, `--light`, `--torch`, `--weather` in Win32;
+  `make tests` links `mw_file.c` and `mw_profile.c`; `--selftest` adds negative
+  rounding, distances >181, far projection, and radius-150 planet.
+- **Benchmark:** `tests/bench_golden.txt` regenerated (hashes 2/3/4/5 changed
+  due to intended visual fixes); `scripts/bench.ps1 -Check` OK.
 
-### 9.14 Seguimiento: orientación y escala de modelos del mundo vivo
+### 9.14 Follow-up: living world model orientation and scale
 
-- **Coche atravesado en la carretera**: `tools/gen_world_models.py` generaba
-  `car.mdl` con el eje largo en `X`; `mw_model_pose.yaw` usa `+Z` como avance.
-  `make_car()` ahora tiene el eje largo en `Z` y se regeneraron `car.obj` y
-  `car.mdl`.
-- **Trooper y ambulancia girados 90°**: son modelos Quake que miran a `+X`
-  local; `mw_living.c` aplica `-MW_QUARTER_TURN` (`L_YAW_FRONT_X`) a peatones
-  y furgonetas.
-- **Escala de modelos truncada**: `model_point()`/`mw_model_bounds()` en
-  `mw_model.c` multiplicaban los pasos de cabecera (1, 2, 5 en 16.16) por la
-  escala con `fx_mul` antes de multiplicar por el vértice, colapsando a 0/1
-  (la ambulancia con escala 0,55 desaparecía). Ahora la escala de la pose se
-  aplica después de `q * step`. Test de regresión en `--modeltest`.
-- **Furgonetas de juguete**: la ambulancia pasa de escala 0,55 (0,77 u) a 2,6
-  (~3,6 u de largo), acorde a coches y personas.
+- **Car sideways on the road:** `tools/gen_world_models.py` generated `car.mdl`
+  with the long axis on `X`; `mw_model_pose.yaw` uses `+Z` as forward.
+  `make_car()` now aligns the long axis along `Z` and `car.obj` / `car.mdl` were
+  regenerated.
+- **Trooper and ambulance rotated 90°:** these are Quake models facing local
+  `+X`; `mw_living.c` applies `-MW_QUARTER_TURN` (`L_YAW_FRONT_X`) to
+  pedestrians and vans.
+- **Truncated model scale:** `model_point()`/`mw_model_bounds()` in `mw_model.c`
+  multiplied header steps (1, 2, 5 in 16.16) by the pose scale using `fx_mul`
+  before multiplying by the vertex, collapsing to 0/1 (the ambulance at scale
+  0.55 disappeared). Pose scale is now applied after `q * step`. Regression test
+  added to `--modeltest`.
+- **Toy-sized vans:** ambulance scale changed from 0.55 (0.77 u) to 2.6 (~3.6 u
+  long), matching cars and people.
 
-### 9.15 Ronda 9: rasterizador, culling de instancias y editor 2.0
+### 9.15 Round 9: rasterizer, instance culling, and editor 2.0
 
-Detalle completo, mediciones y verificación en
-[`PLAN_RONDA_9.md`](PLAN_RONDA_9.md). Resumen:
+Full details, measurements, and verification in
+[`PLAN_RONDA_9.md`](PLAN_RONDA_9.md). Summary:
 
-- **Rasterizador software**: z-test antes de textura/sombreado, caminos
-  rápidos por span (niebla total, sin niebla, ditherizada), mipmap elegido una
-  vez por triángulo y tabla de luz global sin división por píxel. Las escenas
-  0–4 conservan el framebuffer **idéntico byte a byte**; el benchmark baja
-  entre ~5 % y ~25 % según escena.
-- **Perfil**: contadores `pixels_zrejected` y `pixels_texels` en `--bench`.
-- **Culling de instancias de modelo**: `mw_render_sphere_visible` y esfera
-  envolvente por frame; `mw_model_draw`/`mw_model_draw_instances` saltan
-  instancias fuera del frustum. Test en `--modeltest`. En la escena 5 se
-  descartan 4 triángulos fuera de cámara por frame (solo cambia el contador
-  `TRI` del HUD).
-- **Argumentos de proyecto en Win32**: `--seed`, `--yaw`, `--pitch`,
-  `--inside-kind` y setters `mw_app_set_seed`/`mw_app_set_view` para que el
-  `.bat` del editor reproduzca semilla, luz, clima, planta/kind y cámara.
-- **Editor 2.0**: vista previa real de los 5 tipos (incluido poblado con
-  terreno streaming, casas MDL3, puertas y vecinos), preview viva al editar,
-  arrastrar para orbitar, rueda para zoom, centrar cámara, duplicar, exportar
-  PPM, validación/ajuste de rangos, parser CRLF/robusto, campo `distance`,
-  colores BGR corregidos, pitch con signo, DPI aware, CLI
-  `--validate/--args/--duplicate` y `--selftest` con renders reales.
-- **CI**: `make editortest` y selftest del editor dentro de `make test`;
-  `scripts/ci.ps1` completo (incluido build MS-DOS) pasa con `WERROR=1`.
+- **Software rasterizer:** z-test before texture/shading, per-span fast paths
+  (full fog, no fog, dithered), mipmap chosen once per triangle, and global
+  light lookup table without per-pixel division. Scenes 0–4 keep a
+  **byte-for-byte identical** framebuffer; the benchmark drops between ~5% and
+  ~25% depending on the scene.
+- **Profile:** `pixels_zrejected` and `pixels_texels` counters in `--bench`.
+- **Model instance culling:** `mw_render_sphere_visible` and per-frame bounding
+  sphere; `mw_model_draw`/`mw_model_draw_instances` skip instances outside the
+  frustum. Test in `--modeltest`. In scene 5, 4 off-camera triangles are culled
+  per frame (only the HUD `TRI` counter changes).
+- **Project arguments in Win32:** `--seed`, `--yaw`, `--pitch`,
+  `--inside-kind`, and setters `mw_app_set_seed`/`mw_app_set_view` so the
+  editor's `.bat` reproduces seed, light, weather, floor/kind, and camera.
+- **Editor 2.0:** real previews for all 5 types (including town with streaming
+  terrain, MDL3 houses, doors, and townsfolk), live preview while editing, drag
+  to orbit, mouse wheel to zoom, center camera, duplicate, export PPM, range
+  validation/clamping, robust CRLF parser, `distance` field, fixed BGR colors,
+  signed pitch, DPI awareness, CLI `--validate/--args/--duplicate`, and
+  `--selftest` with real renders.
+- **CI:** `make editortest` and editor selftest inside `make test`; full
+  `scripts/ci.ps1` (including MS-DOS build) passes with `WERROR=1`.

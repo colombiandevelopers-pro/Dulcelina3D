@@ -1,67 +1,67 @@
-# Vertical slice RPG (`mw_rpg`)
+# RPG Vertical Slice (`mw_rpg`)
 
-> **Proyecto:** Dulcelina 3d engine (c) copyright 2026 Colombian Developers  
-> **Licencia:** GNU General Public License, version 2 (GPL-2.0) — ver [`LICENSE`](../LICENSE)
+> **Project:** Dulcelina 3d engine (c) copyright 2026 Colombian Developers  
+> **License:** GNU General Public License, version 2 (GPL-2.0) — see [`LICENSE`](../LICENSE)
 
-Fase 2 sobre el mundo streaming: una rebanada jugable con estadísticas,
-inventario básico, diálogo, enemigos y combate. No es aún un RPG completo, pero
-convierte el mundo persistente en un bucle de juego.
+Phase 2 on top of the streaming world: a playable slice with stats,
+basic inventory, dialogue, enemies, and combat. It is not yet a full RPG, but
+it turns the persistent world into a game loop.
 
 ---
 
-## 1. Qué incluye
+## 1. What's included
 
-| Sistema | Estado |
+| System | Status |
 |---|---|
-| Vida, aguante, nivel, XP y oro | ✅ |
-| Pociones, arma (puños/daga/espada), llaves y reliquias | ✅ |
-| Botín determinista de cofres | ✅ |
-| Diálogo con NPCs (4 tipos, líneas y compra de pociones) | ✅ |
-| Enemigos persistentes por chunk | ✅ |
-| Combate cuerpo a cuerpo con enfriamiento y aguante | ✅ |
-| Daño periódico de enemigos cercanos | ✅ |
-| Muerte y reaparición en la baliza más cercana | ✅ |
-| Guardado/carga del estado RPG (bloque extra v3) | ✅ |
-| Inventario/equipo completo, quests, facciones | 🔜 |
-| Rutinas diarias, pathfinding y diálogo ramificado | 🔜 |
+| Health, stamina, level, XP, and gold | ✅ |
+| Potions, weapon (fists/dagger/sword), keys, and relics | ✅ |
+| Deterministic chest loot | ✅ |
+| NPC dialogue (4 types, lines, and potion purchase) | ✅ |
+| Persistent enemies per chunk | ✅ |
+| Melee combat with cooldown and stamina | ✅ |
+| Periodic damage from nearby enemies | ✅ |
+| Death and respawn at the nearest beacon | ✅ |
+| Save/load of RPG state (v3 extra block) | ✅ |
+| Full inventory/equipment, quests, factions | 🔜 |
+| Daily routines, pathfinding, and branching dialogue | 🔜 |
 
-Ficheros:
+Files:
 
 ```text
-src/game/mw_rpg.h/.c       estado, botín, niveles, diálogo y serialización
-src/world/mw_stream.*      objetos, NPCs, enemigos, ataque y amenaza
-src/game/mw_app.c          HUD, paneles, controles y combate
+src/game/mw_rpg.h/.c       state, loot, leveling, dialogue, and serialization
+src/world/mw_stream.*      items, NPCs, enemies, attack, and threat
+src/game/mw_app.c          HUD, panels, controls, and combat
 ```
 
 ---
 
-## 2. Controles de la escena 5
+## 2. Scene 5 controls
 
-| Tecla | Acción |
+| Key | Action |
 |---|---|
-| `WASD` | andar |
-| flechas | mirar |
-| `Shift` | correr |
-| `Espacio` | saltar |
-| `G` | colocar baliza persistente |
-| `H` | recoger objeto / hablar con NPC |
-| `F` | atacar |
-| `I` | inventario / estado |
-| `U` | usar poción |
-| `1` `2` `3` | opciones de diálogo |
-| ratón | clic en botones de diálogo/inventario y cerrar la automapa |
-| `N` | silenciar/reactivar sonido |
-| `M` | automapa |
-| `T` | viaje rápido a la baliza más cercana |
-| `F5` / `F9` | guardar / cargar |
-| `F1` | cámara libre |
+| `WASD` | walk |
+| arrow keys | look |
+| `Shift` | run |
+| `Space` | jump |
+| `G` | place persistent beacon |
+| `H` | pick up item / talk to NPC |
+| `F` | attack |
+| `I` | inventory / stats |
+| `U` | use potion |
+| `1` `2` `3` | dialogue options |
+| mouse | click dialogue/inventory buttons and close the automap |
+| `N` | mute/unmute audio |
+| `M` | automap |
+| `T` | fast travel to the nearest beacon |
+| `F5` / `F9` | save / load |
+| `F1` | free camera |
 
-En la escena 2, `F` sigue siendo el vuelo/aterrizaje; el ataque solo existe en
-la escena 5.
+In scene 2, `F` still toggles flight/landing; attacking only exists in
+scene 5.
 
 ---
 
-## 3. Estadísticas y botín
+## 3. Stats and loot
 
 ```c
 typedef struct {
@@ -71,7 +71,7 @@ typedef struct {
     s32 xp;
     s32 level;
     u8  potions;
-    u8  weapon;      // 0 puños, 1 daga, 2 espada
+    u8  weapon;      // 0 fists, 1 dagger, 2 sword
     u8  keys;
     u8  relics;
     u32 kills;
@@ -79,63 +79,63 @@ typedef struct {
 } mw_rpg;
 ```
 
-Valores iniciales: 100 de vida, 100 de aguante, 20 de oro, 2 pociones y puños.
+Starting values: 100 health, 100 stamina, 20 gold, 2 potions, and fists.
 
-Los cofres generan un tipo determinista a partir del chunk:
+Chests generate a deterministic type based on the chunk:
 
-- **oro** (55 % aprox.),
-- **poción** (25 %),
-- **arma** (12,5 %): sube el arma un nivel; si ya es espada, da oro y XP,
-- **reliquia** (12,5 %): oro, XP y contador.
+- **gold** (approx. 55%),
+- **potion** (25%),
+- **weapon** (12.5%): upgrades weapon by one tier; if already a sword, grants gold and XP,
+- **relic** (12.5%): gold, XP, and counter.
 
-`mw_rpg_attack_damage` = `4 + arma*4 + nivel/2`. Cada ataque cuesta 10 de
-aguante y tiene un enfriamiento de 0,55 s. El aguante se regenera a 15/s.
+`mw_rpg_attack_damage` = `4 + weapon*4 + level/2`. Each attack costs 10
+stamina and has a 0.55 s cooldown. Stamina regenerates at 15/s.
 
-Subir de nivel: umbral `nivel * 100` de XP; +10 vida máxima, +5 aguante máximo y
-relleno al subir.
+Leveling up: threshold `level * 100` XP; +10 max health, +5 max stamina, and
+full refill on level up.
 
 ---
 
-## 4. Diálogo
+## 4. Dialogue
 
-`H` sobre un NPC (si no hay objeto delante) abre un panel con:
+Pressing `H` on an NPC (if no item is in front) opens a panel with:
 
 ```text
 NOMBRE   ORO X   POCIONES Y
-<línea determinista según tipo, semilla y página>
+<deterministic line based on type, seed, and page>
 [1] RUMOR   [2] COMPRAR POCIÓN   [3] ADIOS
 ```
 
-- Tipos: aldeano, mercader, guardia y anciano.
-- `1` avanza la línea (página).
-- `2` compra una poción por 10 de oro (o muestra que no hay oro).
-- `3` cierra.
-- Los tres botones aceptan **clic de ratón** y se resaltan al pasar el cursor.
-- El NPC queda marcado como visitado en su chunk (máscara persistente).
-- No hay árbol de diálogo ni quests: es una base para conectarlas después.
+- Types: villager, merchant, guard, and elder.
+- `1` advances the line (page).
+- `2` buys a potion for 10 gold (or shows that there is not enough gold).
+- `3` closes.
+- All three buttons accept **mouse clicks** and highlight on hover.
+- The NPC is marked as visited in its chunk (persistent bitmask).
+- There is no dialogue tree or quests: this is a foundation to hook them up later.
 
 ---
 
-## 5. Combate y muerte
+## 5. Combat and death
 
-- Cada chunk genera hasta 3 salteadores deterministas en tierra.
-- Se dibujan como billboards con textura propia.
-- `mw_stream_enemy_threat` cuenta los enemigos vivos a menos de 2,5 u. Si hay
-  alguno, el jugador recibe daño cada segundo.
-- `mw_stream_attack` derrota al enemigo vivo más cercano dentro de 3 u. El
-  enemigo queda marcado en `enemy_mask` y no reaparece.
-- Al derrotar: +oro, +XP y contador de bajas. Al subir de nivel se muestra aviso.
-- Al morir: el jugador reaparece en la baliza más cercana (si existe), con la
-  mitad de vida y la mitad de oro.
+- Each chunk spawns up to 3 deterministic bandits on land.
+- They are drawn as billboards with their own texture.
+- `mw_stream_enemy_threat` counts alive enemies within 2.5 u. If there are
+  any, the player takes damage every second.
+- `mw_stream_attack` defeats the nearest alive enemy within 3 u. The enemy is
+  marked in `enemy_mask` and does not respawn.
+- On defeat: +gold, +XP, and kill counter. A notice is shown on level up.
+- On death: the player respawns at the nearest beacon (if one exists), with
+  half health and half gold.
 
-El daño del enemigo es `3 + 2 * amenazas` por segundo. Es simple y legible; no
-hay bloqueo, esquiva ni animación de ataque.
+Enemy damage is `3 + 2 * threats` per second. It is simple and readable; there
+is no blocking, dodging, or attack animation.
 
 ---
 
-## 6. Persistencia
+## 6. Persistence
 
-El estado RPG se serializa en **40 bytes little-endian**:
+The RPG state is serialized in **40 little-endian bytes**:
 
 ```text
 0  hp (s32)       4  hp_max        8  stamina    12 stamina_max
@@ -144,20 +144,20 @@ El estado RPG se serializa en **40 bytes little-endian**:
 32 kills (u32)    36 talks (u32)
 ```
 
-Se guarda como bloque `extra` del guardado v3 de `mw_stream`:
+It is stored as the `extra` block of the `mw_stream` v3 save:
 
 - `mw_stream_save_ext(s, pose, extra, extra_size, path)`
 - `mw_stream_load_ext(s, pose, extra, extra_cap, &extra_size, path)`
 
-El CRC cubre registros **y** extra. Al cargar se restauran mundo, pose global,
-máscaras de entidades y estadísticas del jugador.
+The CRC covers records **and** extra. Loading restores the world, global pose,
+entity masks, and player stats.
 
-Los métodos `mw_stream_save/load` sin extra siguen existiendo para pruebas del
-mundo y guardados sin RPG (bloque de tamaño 0).
+The `mw_stream_save/load` methods without extra still exist for world tests
+and saves without RPG state (0-byte block).
 
 ---
 
-## 7. Serie de pruebas
+## 7. Test suite
 
 ```text
 [rpgtest] estado, botin, niveles, muerte y serializacion
@@ -166,24 +166,24 @@ mundo y guardados sin RPG (bloque de tamaño 0).
 [streamflow] ... RPG: oro 10, pociones 3
 ```
 
-`--rpgtest` prueba botín, niveles, uso de poción, muerte, reaparición y
-serialización. `--audiotest` cubre los eventos y el mute. `--streamtest` añade
-enemigos y bloque extra. `--streamflow` compra una poción con clic de ratón,
-guarda, gasta oro, carga y comprueba que el estado RPG se restaura.
+`--rpgtest` tests loot, leveling, potion use, death, respawn, and
+serialization. `--audiotest` covers events and mute. `--streamtest` adds
+enemies and the extra block. `--streamflow` buys a potion with a mouse click,
+saves, spends gold, loads, and verifies that the RPG state is restored.
 
 ---
 
-## 8. Limitaciones y siguiente fase
+## 8. Limitations and next phase
 
-1. **Inventario completo**: lista de objetos, peso, equipo, tiendas y comercio
-   con precios variables.
-2. **Diálogo ramificado y quests**: árbol de opciones, condiciones, facciones,
-   reputación y consecuencias persistentes.
-3. **IA**: percepción, persecución, pathfinding, huida y grupos; hoy los
-   enemigos pasean y atacan por proximidad.
-4. **Animación**: sprites direccionales y estados de ataque/muerte.
-5. **UI con ratón**: hay botones en diálogo/inventario y cierre de mapa con
-   clic; faltan menús completos, arrastre y diario.
-6. **Ciudades y mazmorras**: prefabs, interiores y puertas persistentes.
-7. **Audio**: hay SFX procedurales en Win32; faltan ambiente, música y audio
-   en DOS/consolas.
+1. **Full inventory**: item list, weight, equipment, shops, and trading with
+   variable prices.
+2. **Branching dialogue and quests**: option tree, conditions, factions,
+   reputation, and persistent consequences.
+3. **AI**: perception, chasing, pathfinding, fleeing, and groups; today enemies
+   wander and attack by proximity.
+4. **Animation**: directional sprites and attack/death states.
+5. **Mouse UI**: dialogue/inventory buttons and map closing work with clicks;
+   full menus, drag-and-drop, and journal are missing.
+6. **Cities and dungeons**: prefabs, interiors, and persistent doors.
+7. **Audio**: procedural SFX exist on Win32; ambience, music, and audio on
+   DOS/consoles are missing.

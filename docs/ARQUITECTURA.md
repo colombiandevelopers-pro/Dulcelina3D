@@ -1,38 +1,38 @@
-# Arquitectura de MOTOR3D
+# MOTOR3D Architecture
 
-> **Proyecto:** Dulcelina 3d engine (c) copyright 2026 Colombian Developers  
-> **Licencia:** GNU General Public License, version 2 (GPL-2.0) — ver [`LICENSE`](../LICENSE)
+> **Project:** Dulcelina 3d engine (c) copyright 2026 Colombian Developers  
+> **License:** GNU General Public License, version 2 (GPL-2.0) — see [`LICENSE`](../LICENSE)
 
-Documento técnico del núcleo implementado en `src/`. Explica las decisiones,
-las interfaces y cómo conectar cada plataforma sin tocar la lógica del juego.
-
----
-
-## 1. Objetivos y restricciones
-
-El punto de partida es el documento `documentos/motor3d diseño inicial.txt`:
-
-- C99 puro, sin dependencias externas en el núcleo.
-- Punto fijo **16.16** obligatorio (PS1/Saturn sin FPU; N64 evita floats).
-- **Sin `malloc` en runtime**: pools estáticos y arena.
-- Mundo híbrido: **celdas con rampas** (exteriores) + **sectores/portales**
-  (interiores), ambos sobre el mismo HAL.
-- Renderizado por software en PC/DOS y acelerado en consolas.
-- Piso de hardware: PS1 (2 MB de RAM, sin Z-buffer, ordenación por OT).
-- Escritorio de 32 y 64 bits: MS-DOS (DJGPP, i586) y Windows x64.
-
-En esta primera entrega se implementan las fases 1–3 completas y parte de la 4
-de la hoja de ruta (entidades, físicas, billboards, modelos MDL3), con cuatro
-demos ejecutables (isla, portales, sistema planetario con vuelo libre y
-aterrizaje, y visor de modelos convertidos desde glTF/OBJ/MD2/MD3/IQM).
+Technical document for the core implemented in `src/`. It explains the design decisions,
+interfaces, and how to connect each platform without touching game logic.
 
 ---
 
-## 2. Capas y dependencias
+## 1. Goals and Constraints
+
+The starting point is the document `documentos/motor3d diseño inicial.txt`:
+
+- Pure C99, with no external dependencies in the core.
+- Mandatory **16.16** fixed-point arithmetic (PS1/Saturn lack an FPU; N64 avoids floats).
+- **No `malloc` at runtime**: static pools and arena.
+- Hybrid world: **cells with ramps** (exteriors) + **sectors/portals**
+  (interiors), both on top of the same HAL.
+- Software rendering on PC/DOS and hardware-accelerated on consoles.
+- Hardware floor: PS1 (2 MB RAM, no Z-buffer, OT sorting).
+- 32-bit and 64-bit desktop: MS-DOS (DJGPP, i586) and Windows x64.
+
+This first release implements phases 1–3 in full and part of phase 4 of the
+roadmap (entities, physics, billboards, MDL3 models), with four executable
+demos (island, portals, planetary system with free flight and landing, and a
+viewer for models converted from glTF/OBJ/MD2/MD3/IQM).
+
+---
+
+## 2. Layers and Dependencies
 
 ```
                     ┌──────────────────────────────┐
-                    │  platform/ (Win32, DOS, ...)  │  ventana, VGA, teclado, reloj
+                    │  platform/ (Win32, DOS, ...)  │  window, VGA, keyboard, clock
                     └──────────────┬───────────────┘
                                    │ mw_input, mw_app
 ┌──────────────────────────────────▼──────────────────────────────────────┐
@@ -40,7 +40,7 @@ aterrizaje, y visor de modelos convertidos desde glTF/OBJ/MD2/MD3/IQM).
 ├─────────────────────────────────────────────────────────────────────────┤
 │ world/    mw_terrain · mw_stream · mw_portal · mw_planet · mw_system       │
 ├─────────────────────────────────────────────────────────────────────────┤
-│ render/   mw_render (HAL + rasterizador) · mw_model (MDL3) ·             │
+│ render/   mw_render (HAL + rasterizer) · mw_model (MDL3) ·              │
 │           mw_palette · mw_texture · mw_font                             │
 ├─────────────────────────────────────────────────────────────────────────┤
 │ core/     mw_fixed · mw_math · mw_arena · mw_noise · mw_audio · mw_pack ·     │
@@ -48,464 +48,463 @@ aterrizaje, y visor de modelos convertidos desde glTF/OBJ/MD2/MD3/IQM).
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
-Regla de dependencias: `core` no conoce nada; `render` conoce `core`; `world`
-conoce `core` y `render`; `game` conoce todo menos la plataforma; `platform`
-solo llama a `mw_app`, `mw_input` y `mw_audio` (instala el sink de sonido).
+Dependency rule: `core` knows nothing; `render` knows `core`; `world` knows
+`core` and `render`; `game` knows everything except the platform; `platform`
+only calls `mw_app`, `mw_input`, and `mw_audio` (installs the sound sink).
 
-Todo el estado del motor es estático (BSS). No hay asignaciones dinámicas
-durante el frame.
+All engine state is static (BSS). There are no dynamic allocations during a
+frame.
 
 ---
 
-## 3. Núcleo matemático
+## 3. Math Core
 
-### 3.1 Punto fijo
+### 3.1 Fixed Point
 
-`fx` = `int32_t` con 16 bits fraccionarios (`FX_ONE = 65536`).
+`fx` = `int32_t` with 16 fractional bits (`FX_ONE = 65536`).
 
-| Operación | Implementación |
+| Operation | Implementation |
 |---|---|
 | `fx_mul(a,b)` | `(int64_t)a*b / 65536` |
 | `fx_div(a,b)` | `((int64_t)a << 16) / b` |
-| `fx_sqrt` | raíz entera sobre `(uint64_t)v << 16` |
-| `fx_sqrt_d2` | raíz entera de un cuadrado s64 en 16.16 (distancias >181 u) |
-| `fx_round` | redondeo al más cercano, mitad hacia fuera (simétrico en negativos) |
-| `fx_sin/cos` | tabla Q15 de 4096 pasos en ROM (offline) |
+| `fx_sqrt` | integer square root over `(uint64_t)v << 16` |
+| `fx_sqrt_d2` | integer square root of an s64 square in 16.16 (distances >181 u) |
+| `fx_round` | round to nearest, half away from zero (symmetric on negatives) |
+| `fx_sin/cos` | 4096-step Q15 table in ROM (offline) |
 
-Precauciones de desbordamiento:
+Overflow precautions:
 
-- Productos de coordenadas y matrices siempre en `int64_t`.
-- Los vértices de pantalla se recortan al frustum antes de proyectar, de modo
-  que `x/z` queda acotado y la proyección no desborda.
-- Las regiones convexas se comparan con coordenadas reducidas a 8.8 para que
-  los productos cruzados quepan en `int64_t`.
+- Coordinate and matrix products are always computed in `int64_t`.
+- Screen vertices are clipped against the frustum before projecting, so `x/z`
+  stays bounded and projection cannot overflow.
+- Convex regions are compared using coordinates scaled down to 8.8 so cross
+  products fit in `int64_t`.
 
-### 3.2 Ángulos
+### 3.2 Angles
 
-Una vuelta = **4096** unidades. `fx_sin(a)` indexa la tabla con `a & 4095` y
-`fx_cos(a) = fx_sin(a + 1024)`.
+One full turn = **4096** units. `fx_sin(a)` indexes the table with `a & 4095`
+and `fx_cos(a) = fx_sin(a + 1024)`.
 
-La tabla (`src/core/mw_sintab.h`) es una **Q15 de 4096 entradas generada
-offline** por `tools/gen_sintab.py` y guardada en ROM (8 KB). Ventajas:
+The table (`src/core/mw_sintab.h`) is a **4096-entry Q15 table generated
+offline** by `tools/gen_sintab.py` and stored in ROM (8 KB). Advantages:
 
-- cero inicialización en runtime (no bloquea el arranque en DOS),
-- sin FPU ni dependencia del compilador,
-- precisión verificada: `sin²+cos² = 1 ± 1 ulp` (la tabla satura en 32767,
-  por lo que el máximo es 65534 en 16.16, un error de 1/65536).
+- zero runtime initialization (does not stall startup on DOS),
+- no FPU or compiler dependency,
+- verified accuracy: `sin²+cos² = 1 ± 1 ulp` (the table saturates at 32767,
+  so the maximum is 65534 in 16.16, an error of 1/65536).
 
-Se probó antes un CORDIC en runtime; en DJGPP/DOSBox la inicialización podía
-quedar bloqueada, así que se cambió a tabla estática, más fiable y rápida.
+A runtime CORDIC was tested earlier; on DJGPP/DOSBox initialization could hang,
+so it was replaced with a static table, which is more reliable and faster.
 
-### 3.3 Vectores y matrices
+### 3.3 Vectors and Matrices
 
-`mw_math.h` ofrece `mw_vec3` y `mw_mat4` column-major (compatible con OpenGL),
-con identidad, traslación, rotaciones, perspectiva y transformación de puntos.
-El rasterizador usa una ruta optimizada (rotación de cámara + proyección) en
-lugar de una matriz 4×4 completa por vértice.
+`mw_math.h` provides column-major `mw_vec3` and `mw_mat4` (OpenGL-compatible),
+with identity, translation, rotations, perspective, and point transformation.
+The rasterizer uses an optimized path (camera rotation + projection) instead
+of a full 4×4 matrix per vertex.
 
-Convención: **Y arriba**, **Z adelante**, yaw 0 mira a +Z, pitch positivo mira
-arriba. Cámara derecha con `right = (cos(yaw), 0, -sin(yaw))`.
+Convention: **Y up**, **Z forward**, yaw 0 looks toward +Z, positive pitch
+looks up. Right-handed camera basis with `right = (cos(yaw), 0, -sin(yaw))`.
 
-### 3.4 Ruido
+### 3.4 Noise
 
-`mw_noise` implementa value noise 2D y 3D entero con hashes
-`mw_hash2_u32`/`mw_hash3_u32`, suavizado cúbico y FBM de hasta 6 octavas. Es
-determinista entre plataformas y sirve para el terreno plano, el terreno
-esférico (sin costuras), las nubes y el scatter de props.
-
----
-
-## 4. Memoria estática
-
-- `mw_arena`: bump allocator sobre un buffer dado, con alineación y pico de
-  uso. Reservado para streaming de niveles/assets cuando se añada el cargador.
-- Pools fijos: `mw_entity_pool` (256 entidades), `mw_world` (9 chunks),
-  `mw_portal_world` (16 sectores / 32 portales), framebuffer (64 KB),
-  z-buffer (128 KB).
-- El sistema planetario **no tiene malla persistente**: tres semillas, spawns,
-  balizas y ~200 props por planeta (~7,2 KB en total) y una **caché LRU fija
-  compartida de 384 parches** en escritorio (192 en DOS, ~120 KB) que evita
-  regenerar ruido 3D cada frame.
-- Texturas: 11 buffers de 64×64 (32×64 el árbol y la baliza) generados al
-  arrancar.
-- Nada de fragmentación: tamaño total acotado y conocido en tiempo de enlace.
-
-En PS1 el presupuesto de 2 MB obliga a reducir: un chunk de 32×32 con celdas de
-12–16 bytes ocupa ~16 KB; 9 chunks ~147 KB; texturas y framebuffer suman otros
-~250 KB. El diseño deja margen para bajar `MW_RENDER_RADIUS`, el número de
-chunks residentes y la resolución.
+`mw_noise` implements integer 2D and 3D value noise with
+`mw_hash2_u32`/`mw_hash3_u32` hashes, cubic smoothing, and FBM up to 6 octaves.
+It is deterministic across platforms and is used for flat terrain, spherical
+terrain (seamless), clouds, and prop scatter.
 
 ---
 
-## 5. Mundo de celdas (`mw_terrain`)
+## 4. Static Memory
 
-### 5.1 Celda
+- `mw_arena`: bump allocator over a given buffer, with alignment and peak usage
+  tracking. Reserved for level/asset streaming when the loader is added.
+- Fixed pools: `mw_entity_pool` (256 entities), `mw_world` (9 chunks),
+  `mw_portal_world` (16 sectors / 32 portals), framebuffer (64 KB), z-buffer
+  (128 KB).
+- The planetary system **has no persistent mesh**: three seeds, spawns,
+  beacons, and ~200 props per planet (~7.2 KB total) and a **shared fixed LRU
+  cache of 384 patches** on desktop (192 on DOS, ~120 KB) that avoids
+  regenerating 3D noise every frame.
+- Textures: 11 buffers of 64×64 (32×64 for tree and beacon) generated at
+  startup.
+- No fragmentation: total size is bounded and known at link time.
+
+On PS1, the 2 MB budget requires scaling down: a 32×32 chunk with 12–16-byte
+cells takes ~16 KB; 9 chunks take ~147 KB; textures and framebuffer add
+another ~250 KB. The design leaves headroom to lower `MW_RENDER_RADIUS`, the
+number of resident chunks, and the resolution.
+
+---
+
+## 5. Cell World (`mw_terrain`)
+
+### 5.1 Cell
 
 ```c
 typedef struct {
-    s16 h[4];      // 4 alturas de esquina en 8.8
-    u8  tex;       // textura base
-    u8  flags;     // agua, sólido...
-    u8  light[4];  // luz horneada por vértice
+    s16 h[4];      // 4 corner heights in 8.8
+    u8  tex;       // base texture
+    u8  flags;     // water, solid...
+    u8  light[4];  // baked light per vertex
 } mw_cell;
 ```
 
-- 4 alturas por celda = rampas reales, colinas y terreno natural.
-- Alturas en **8.8** (rango ±128 unidades) para ahorrar RAM; se convierten a
-  16.16 al renderizar.
-- Chunks de 32×32 celdas. El mundo de la demo es 3×3 chunks = 96×96 celdas de
-  2 unidades (192×192 m).
-- `mw_world_height_at` interpola bilinealmente las 4 esquinas: es la base de la
-  física (pies del jugador) y del scatter.
+- 4 heights per cell = true ramps, hills, and natural terrain.
+- Heights in **8.8** (±128 unit range) to save RAM; converted to 16.16 when
+  rendering.
+- Chunks of 32×32 cells. The demo world is 3×3 chunks = 96×96 cells of 2 units
+  (192×192 m).
+- `mw_world_height_at` bilinearly interpolates the 4 corners: it is the basis
+  for physics (player feet) and scatter.
 
-### 5.2 Generación
+### 5.2 Generation
 
-`mw_terrain_sample` combina:
+`mw_terrain_sample` combines:
 
-- FBM de 4 octavas (continente),
-- ruido de detalle de alta frecuencia,
-- máscara radial de isla (desvanece a mar en el borde).
+- 4-octave FBM (continent),
+- high-frequency detail noise,
+- radial island mask (fades to sea at the edge).
 
-La textura por celda se elige por altura media y pendiente (arena, hierba,
-roca). La luz por vértice se calcula de la pendiente y la altura relativa.
+The per-cell texture is selected by average height and slope (sand, grass,
+rock). Per-vertex light is computed from slope and relative height.
 
-### 5.3 Render
+### 5.3 Rendering
 
-Por cada celda dentro de `MW_RENDER_RADIUS`:
+For each cell within `MW_RENDER_RADIUS`:
 
-1. Culling barato: distancia a la niebla + posición en espacio de cámara
-   contra el frustum (con margen de una celda).
-2. Dos triángulos con UV de 32 texeles/unidad (una celda = 64 px = una textura
-   completa, sin costuras).
-3. Sombreado por vértice y niebla por distancia.
-4. Si algún vértice está bajo el nivel del mar, se emite un quad de agua a
-   `y = 0` con UV animadas por `tick`.
+1. Cheap culling: distance to fog + camera-space position against the frustum
+   (with a one-cell margin).
+2. Two triangles with UVs at 32 texels/unit (one cell = 64 px = one full
+   texture, seamless).
+3. Per-vertex shading and distance fog.
+4. If any vertex is below sea level, a water quad is emitted at `y = 0` with
+   UVs animated by `tick`.
 
-La vegetación se genera de forma determinista con `mw_hash2_u32` y se guarda
-en el pool de entidades (billboards con color-key).
+Vegetation is generated deterministically with `mw_hash2_u32` and stored in the
+entity pool (color-keyed billboards).
 
-### 5.4 Streaming: mundo grande (`mw_stream`)
+### 5.4 Streaming: Large World (`mw_stream`)
 
-El mundo fijo de `mw_terrain` (3×3 chunks) se mantiene para la demo de isla.
-Para mapas grandes se añadió `mw_stream`, independiente del renderizador:
+The fixed `mw_terrain` world (3×3 chunks) is kept for the island demo. For
+large maps, `mw_stream` was added, independent of the renderer:
 
-- **Chunks de 32×32 celdas (64×64 u)** generados proceduralmente y mantenidos
-  en una **caché LRU de slots fijos** (36 en escritorio, 9 en DOS). La ventana
-  obligatoria es de radio 2 chunks (25) en escritorio y radio 1 (9) en DOS.
-- **Coordenadas globales**: `mw_worldpos` guarda la posición en s64 16.16. La
-  simulación usa coordenadas locales y el origen se rebasea al cruzar cada
-  chunk. El ruido de terreno (`mw_stream_sample_wide`) usa índices s64, así que
-  el mundo es continuo más allá de ±32.000 unidades.
-- **Carga incremental**: como máximo `MW_STREAM_LOAD_BUDGET` chunks nuevos por
-  frame (4 / 1), de dentro hacia fuera, con prefetch oportunista si hay huecos.
-- **Sin costuras**: cada chunk muestrea una rejilla de 33×33 vértices en
-  coordenadas globales y comparte las esquinas con los vecinos.
-- **Determinismo con caché**: la altura procedural se cuantiza igual (8.8) que
-  las celdas cargadas, de modo que descargar y regenerar un chunk devuelve el
-  mismo terreno. `mw_stream_height_at` es la base de la física vía callback
+- **32×32-cell chunks (64×64 u)** generated procedurally and kept in a **fixed-slot
+  LRU cache** (36 on desktop, 9 on DOS). The mandatory window is radius 2 chunks
+  (25) on desktop and radius 1 (9) on DOS.
+- **Global coordinates**: `mw_worldpos` stores the position in s64 16.16. The
+  simulation uses local coordinates and the origin is rebased whenever crossing
+  a chunk boundary. Terrain noise (`mw_stream_sample_wide`) uses s64 indices,
+  so the world is continuous beyond ±32,000 units.
+- **Incremental loading**: at most `MW_STREAM_LOAD_BUDGET` new chunks per frame
+  (4 / 1), inside-out, with opportunistic prefetch when slots are free.
+- **Seamless**: each chunk samples a 33×33 vertex grid in global coordinates
+  and shares corners with its neighbors.
+- **Cache determinism**: procedural height is quantized the same way (8.8) as
+  loaded cells, so evicting and regenerating a chunk produces the exact same
+  terrain. `mw_stream_height_at` backs physics via callback
   (`mw_player_update_ground`).
-- **LOD**: a partir de 40 u (30 en DOS) se emiten quads de 2×2 celdas con
-  faldones en los bordes. La niebla a 80 u (58 en DOS) define la distancia de
-  corte.
-- **Persistencia**: cada registro de chunk guarda visitas, hasta 4 balizas,
-  máscara de cofres recogidos, máscara de NPCs saludados y máscara de enemigos
-  derrotados. Descargar un chunk no pierde el estado. La automapa (`M`), la
-  interacción (`H`), el ataque (`F`) y el viaje rápido (`T`) usan esos registros.
-- **Guardado**: `MW3D.SAV` v3 little-endian campo a campo, con posición global
-  s64, semilla, pose, registros, bloque extra (RPG + mazmorra) y CRC FNV-1a.
-  La carga valida todo antes de aplicar y vacía la caché para regenerar
-  alrededor del jugador.
-- **Memoria** constante: ~529 KB de caché y 64 KB de registros en escritorio,
-  ~132 KB + 16 KB en DOS; no crece al viajar.
-- **Vertical slice RPG** (`mw_rpg`, `src/game/mw_rpg.*`): vida, aguante, oro,
-  pociones, arma, XP/niveles, botín, diálogo con 4 tipos de NPC, combate y
-  reaparición. Su estado (40 bytes) viaja como extra en el guardado v3. Ver
-  [`RPG.md`](RPG.md).
+- **LOD**: beyond 40 u (30 on DOS), 2×2-cell quads with edge skirts are
+  emitted. Fog at 80 u (58 on DOS) defines the cutoff distance.
+- **Persistence**: each chunk record stores visits, up to 4 beacons, collected
+  chest mask, greeted NPC mask, and defeated enemy mask. Evicting a chunk does
+  not lose state. The automap (`M`), interaction (`H`), attack (`F`), and fast
+  travel (`T`) use these records.
+- **Saving**: `MW3D.SAV` v3 little-endian field by field, with s64 global
+  position, seed, pose, records, extra block (RPG + dungeon), and FNV-1a CRC.
+  Loading validates everything before applying and clears the cache to
+  regenerate around the player.
+- **Constant memory**: ~529 KB cache and 64 KB records on desktop, ~132 KB +
+  16 KB on DOS; does not grow as you travel.
+- **RPG vertical slice** (`mw_rpg`, `src/game/mw_rpg.*`): health, stamina, gold,
+  potions, weapon, XP/levels, loot, dialogue with 4 NPC types, combat, and
+  respawning. Its state (40 bytes) travels as an extra block in the v3 save.
+  See [`RPG.md`](RPG.md).
 
-El detalle completo (estructuras, presupuestos, formato de guardado, pruebas y
-limitaciones) está en [`STREAMING.md`](STREAMING.md). La capa RPG (stats,
-botín, diálogo, combate y bloque extra) está en [`RPG.md`](RPG.md).
+Full details (structs, budgets, save format, tests, and limitations) are in
+[`STREAMING.md`](STREAMING.md). The RPG layer (stats, loot, dialogue, combat,
+and extra block) is in [`RPG.md`](RPG.md).
 
-### 5.5 Poblados e interiores (`mw_town`, `mw_interior`)
+### 5.5 Settlements and Interiors (`mw_town`, `mw_interior`)
 
-- `mw_town` genera 7 edificios en anillo alrededor del spawn, con posiciones y
-  puertas en **coordenadas globales s64**. El render los convierte a locales y
-  dibuja `house.mdl`; la colisión es un radio por edificio.
-- `mw_interior` construye una habitación con `mw_portal_world` (suelo, techo,
-  cuatro paredes), un mercader y una puerta de salida.
-- `H` cerca de una puerta entra; dentro, `H` habla con el mercader o sale.
-  Guardar dentro usa la pose exterior y cargar deja al jugador fuera.
-- Limitaciones: una sola plantilla de interior, sin colisión fina de paredes.
-  Ver [`ASENTAMIENTOS.md`](ASENTAMIENTOS.md).
-- `mw_dungeon` genera una mazmorra modular: 5–7 salas en rejilla 3×3, pasillos,
-  portales, colisión por rectángulos transitables, cofres, enemigos, trampas de
-  pinchos y una puerta cerrada con llave. Se entra por una ruina del poblado;
-  `F` ataca, `H` saquea, recoge la llave, abre la puerta o sale. Todo el estado
-  se serializa en un bloque extra de 48 bytes (con compatibilidad v1 de 24).
-  En escritorio se renderiza con el backend OpenGL (regiones/stencil) y las
-  casas usan instancing. Ver [`MAZMORRAS.md`](MAZMORRAS.md).
+- `mw_town` generates 7 buildings in a ring around the spawn, with positions
+  and doors in **s64 global coordinates**. Rendering converts them to local
+  coordinates and draws `house.mdl`; collision is a radius per building.
+- `mw_interior` builds a room with `mw_portal_world` (floor, ceiling, four
+  walls), a merchant, and an exit door.
+- Pressing `H` near a door enters; inside, `H` talks to the merchant or exits.
+  Saving inside uses the exterior pose and loading places the player outside.
+- Limitations: a single interior template, no fine wall collision. See
+  [`ASENTAMIENTOS.md`](ASENTAMIENTOS.md).
+- `mw_dungeon` generates a modular dungeon: 5–7 rooms on a 3×3 grid, corridors,
+  portals, walkable-rectangle collision, chests, enemies, spike traps, and a
+  locked door requiring a key. It is entered from a ruin in the settlement; `F`
+  attacks, `H` loots, picks up the key, opens the door, or exits. All state is
+  serialized into a 48-byte extra block (with v1 24-byte compatibility). On
+  desktop it renders with the OpenGL backend (regions/stencil) and houses use
+  instancing. See [`MAZMORRAS.md`](MAZMORRAS.md).
 
 ---
 
-## 6. Sectores y portales (`mw_portal`)
+## 6. Sectors and Portals (`mw_portal`)
 
-### 6.1 Modelo
+### 6.1 Model
 
 ```c
 typedef struct {
-    fx minx,miny,minz, maxx,maxy,maxz; // caja del sector
+    fx minx,miny,minz, maxx,maxy,maxz; // sector box
     u8 tex_floor, tex_ceil, tex_wall[4];
-    s8 portal[4];                      // portal por pared o -1
+    s8 portal[4];                      // portal per wall or -1
 } mw_sector;
 
 typedef struct {
-    u8 a, b;          // sectores conectados
+    u8 a, b;          // connected sectors
     u8 wall_a, wall_b;
-    fx u0,u1,v0,v1;   // abertura en coordenadas locales de la pared
+    fx u0,u1,v0,v1;   // opening in local wall coordinates
 } mw_portal;
 ```
 
-Las paredes con portal se construyen con **4 rectángulos** alrededor de la
-abertura (izquierda, derecha, abajo, arriba), de modo que el agujero es real y
-se ve el sector vecino.
+Walls with a portal are constructed from **4 rectangles** around the opening
+(left, right, bottom, top), so the opening is real and the neighboring sector
+is visible through it.
 
-### 6.2 Render recursivo
+### 6.2 Recursive Rendering
 
 `mw_portal_world_render`:
 
-1. Localiza el sector que contiene la cámara.
-2. `render_sector` dibuja la geometría del sector **recortada a la región
-   convexa actual** (al principio, la pantalla completa).
-3. Para cada portal de una pared que mira a la cámara:
-   - proyecta sus 4 esquinas a pantalla (recorte near en 3D),
-   - construye una región convexa con el polígono proyectado,
-   - la intersecta con la región actual,
-   - si queda área, entra al sector vecino con esa región y profundidad + 1.
-4. Se evita volver a sectores ya visitados en la rama y se limita la
-   profundidad (`MW_PORTAL_DEPTH = 6`).
+1. Finds the sector containing the camera.
+2. `render_sector` draws the sector geometry **clipped to the current convex
+   region** (initially the full screen).
+3. For each portal on a wall facing the camera:
+   - projects its 4 corners to screen space (3D near clip),
+   - builds a convex region from the projected polygon,
+   - intersects it with the current region,
+   - if area remains, enters the neighboring sector with that region and
+     depth + 1.
+4. Revisiting sectors already on the current branch is avoided, and recursion
+   depth is capped (`MW_PORTAL_DEPTH = 6`).
 
-El recorte de geometría es **2D exacto contra un polígono convexo**
-(Sutherland–Hodgman + abanico de triángulos), no un simple AABB. Esto evita que
-el sector vecino se dibuje sobre las paredes que rodean el portal.
+Geometry clipping is **exact 2D clipping against a convex polygon**
+(Sutherland–Hodgman + triangle fan), not a simple AABB. This prevents the
+neighboring sector from drawing over the walls surrounding the portal.
 
-La intersección de regiones es también un recorte convexo; `mw_region_intersect`
-descarta por bounding box y luego recorta arista a arista.
+Region intersection is also a convex clip; `mw_region_intersect` rejects by
+bounding box and then clips edge by edge.
 
-### 6.3 Geometría
+### 6.3 Geometry
 
-- Suelo y techo subdivididos en parches de 2×2 unidades.
-- Paredes subdivididas en parches de 2×2 unidades.
-- La subdivisión es **obligatoria** con mapeado afín: un quad de 10×5 unidades
-  con una sola textura “nadaría” de forma exagerada. Con parches de 2 unidades
-  el warp es el clásico de PS1 y no rompe la lectura visual.
+- Floor and ceiling subdivided into 2×2-unit patches.
+- Walls subdivided into 2×2-unit patches.
+- Subdivision is **mandatory** with affine mapping: a 10×5-unit quad with a
+  single texture would "swim" excessively. With 2-unit patches the warp is the
+  classic PS1 look and does not break visual readability.
 
-### 6.4 Iluminación
+### 6.4 Lighting
 
-Cada pared tiene un nivel de luz fijo por orientación; suelo y techo usan
-niveles distintos. El siguiente paso es luz puntual por vértice (linterna,
-disparos) sumando a `light[]` en un radio de celdas.
+Each wall has a fixed light level by orientation; floor and ceiling use
+separate levels. The next step is per-vertex point lighting (flashlight,
+gunfire) added into `light[]` within a cell radius.
 
 ---
 
-## 6.5 Mini planetas esféricos (curvatura cerrada)
+## 6.5 Spherical Mini Planets (Closed Curvature)
 
-La tercera demo implementa mundos con **curvatura cerrada**: un planeta
-esférico de radio 30 unidades en DOS y 120 en escritorio, donde el jugador camina en línea recta, completa
-la vuelta y regresa al punto de partida.
+The third demo implements worlds with **closed curvature**: a spherical planet
+of radius 30 units on DOS and 120 on desktop, where the player walks in a
+straight line, completes a lap, and returns to the starting point.
 
-La superficie se recorre con un **quadtree** sobre las 6 caras del cubo-esfera
-(equivalente esférico de un octree: el planeta es una superficie, no un
-volumen). No se guarda malla: la RAM no depende del radio.
+The surface is traversed with a **quadtree** over the 6 faces of a cube-sphere
+(the spherical equivalent of an octree: the planet is a surface, not a
+volume). No mesh is stored: RAM does not depend on the radius.
 
-### 6.5.1 Quadtree cubo-esfera con LOD (sin malla en RAM)
+### 6.5.1 Cube-Sphere Quadtree with LOD (No Mesh in RAM)
 
-No hay malla persistente del planeta. Cada frame:
+There is no persistent planet mesh. Each frame:
 
-1. Se recorren las 6 caras del cubo-esfera como un **quadtree**.
-2. Un nodo se descarta si:
-   - está detrás del horizonte (`dot(C, cam) + r·|cam| < R²`),
-   - queda más lejos que el **fin de la niebla automática**,
-   - su esfera envolvente está fuera del frustum.
-   El culling de horizonte (`dot(C, cam) + r·|cam| < R²`) y las distancias se
-   calculan en 64 bits (`dot_wide`): en 32 bits el planeta de radio 150 se
-   cullaba entero y los planetas lejanos desbordaban.
-3. Si el radio proyectado del nodo supera `MW_PLANET_PATCH_MIN_PX` (≈38 px)
-   y no se alcanzó la profundidad máxima, se subdivide en 4 hijos. Los
-   planetas lejanos usan una cota geométrica sin ruido (+6 u de margen); el
-   activo usa la cota real de sus 4 esquinas.
-4. Las hojas generan una rejilla procedural de `4×4` quads muestreando
-   `mw_planet_height(dir)` (FBM 3D), con presupuesto global de 6.000 triángulos.
-   Se añade un pequeño **solape** angular para tapar T-junctions entre niveles.
-5. Cada vértice lleva sombra por sol; la niebla por distancia se recalcula por
-   parche y no se cachea. La superficie del mar proyecta cada vértice sobre la
-   esfera `R + sea` en su dirección radial, de modo que el agua es continua
-   entre parches de distinto LOD.
-6. La geometría de cada hoja es determinista para `(cuerpo, cara, profundidad,
-   ix, iy)` y se guarda en una **caché LRU de 384 parches** (~240 KB en escritorio, 192/~120 KB en DOS), indexada
-   por `body_id` para compartirse entre planetas. El primer frame construye
-   ~135 parches del activo más los gruesos de los lejanos; los siguientes
-   reutilizan el 100% si la cámara está quieta y ~98% en movimiento. Los huecos
-   libres se prefieren siempre a desalojar por LRU (evita *thrashing* cíclico).
+1. The 6 faces of the cube-sphere are traversed as a **quadtree**.
+2. A node is discarded if:
+   - it lies behind the horizon (`dot(C, cam) + r·|cam| < R²`),
+   - it is farther than the **automatic fog end**,
+   - its bounding sphere is outside the frustum.
+   Horizon culling (`dot(C, cam) + r·|cam| < R²`) and distances are computed in
+   64 bits (`dot_wide`): in 32 bits the radius-150 planet was culled entirely
+   and distant planets overflowed.
+3. If the node's projected radius exceeds `MW_PLANET_PATCH_MIN_PX` (≈38 px) and
+   maximum depth has not been reached, it subdivides into 4 children. Distant
+   planets use a geometric bound without noise (+6 u margin); the active one
+   uses the actual bound of its 4 corners.
+4. Leaves generate a procedural `4×4` quad grid sampling `mw_planet_height(dir)`
+   (3D FBM), with a global budget of 6,000 triangles. A small angular
+   **overlap** is added to hide T-junctions between levels.
+5. Each vertex carries sun shading; distance fog is recomputed per patch and is
+   not cached. The sea surface projects each vertex onto the `R + sea` sphere
+   along its radial direction, keeping water continuous across patches of
+   different LOD.
+6. Each leaf's geometry is deterministic for `(body, face, depth, ix, iy)` and
+   is stored in an **LRU cache of 384 patches** (~240 KB on desktop, 192/~120 KB
+   on DOS), indexed by `body_id` so it is shared across planets. The first
+   frame builds ~135 patches for the active planet plus coarse patches for the
+   distant ones; subsequent frames reuse 100% when the camera is still and ~98%
+   while moving. Free slots are always preferred over LRU eviction (avoids
+   cyclic *thrashing*).
 
-La niebla se calcula a partir del horizonte real del planeta:
+Fog is computed from the planet's actual horizon:
 
 ```text
-horizonte ≈ sqrt(2·R·h + h²)      (h = altura de la cámara)
-fog_end   = horizonte·1.05 + 3
+horizon   ≈ sqrt(2·R·h + h²)      (h = camera altitude)
+fog_end   = horizon·1.05 + 3
 fog_start = fog_end·0.20
 ```
 
-`fog_end` es también la distancia de corte: los nodos más lejanos no se
-procesan ni se generan. La niebla (azul atmosférico) oculta el cambio de LOD y
-el borde de la distancia de dibujado. El resultado:
+`fog_end` is also the cutoff distance: farther nodes are neither processed nor
+generated. The fog (atmospheric blue) hides LOD transitions and the draw
+distance edge. The result:
 
-- **RAM constante**: la malla no se guarda; solo una caché LRU fija de 384
-  parches en escritorio (192 en DOS, ~120 KB; compartida), semillas, spawns y
-  ~200 props por planeta.
-- Se puede aumentar el planeta sin tocar la memoria; solo cambia el número de
-  parches visibles, acotado por el presupuesto.
-- En la demo se dibujan ~2.600–3.100 triángulos/frame (planeta activo detallado
-  más los otros dos con LOD grueso; antes, con malla fija, ~100 visibles pero
-  375 KB de BSS).
+- **Constant RAM**: the mesh is not stored; only a fixed LRU cache of 384
+  patches on desktop (192 on DOS, ~120 KB; shared), seeds, spawns, and ~200
+  props per planet.
+- Planet size can be increased without touching memory; only the number of
+  visible patches changes, capped by the budget.
+- In the demo, ~2,600–3,100 triangles/frame are drawn (detailed active planet
+  plus the other two at coarse LOD; previously, with a fixed mesh, ~100 visible
+  but 375 KB of BSS).
 
-### 6.5.2 Cámara con base local
+### 6.5.2 Camera with Local Basis
 
-Para caminar sobre una esfera, "arriba" cambia con la posición. `mw_camera`
-incorpora una base explícita:
+To walk on a sphere, "up" changes with position. `mw_camera` includes an
+explicit basis:
 
 ```c
 struct mw_camera {
     fx x, y, z;
-    s32 yaw, pitch;       // camaras planas
+    s32 yaw, pitch;       // flat-world cameras
     fx focal;
-    mw_vec3 right, up, fwd; // base local (custom = 1)
+    mw_vec3 right, up, fwd; // local basis (custom = 1)
     u8 custom, space;
 };
 ```
 
-`mw_camera_view` transforma con esa base; las escenas planas construyen la
-misma base a partir de yaw/pitch, así que el pipeline de render no cambia.
-`space = 1` activa un cielo estrellado procedural con sol proyectado.
+`mw_camera_view` transforms using this basis; flat scenes build the same basis
+from yaw/pitch, so the render pipeline does not change. `space = 1` enables a
+procedural starfield sky with a projected sun.
 
-### 6.5.3 Jugador sobre la esfera
+### 6.5.3 Player on the Sphere
 
-`mw_planet_player` guarda `pos`, `up` (normal radial), `heading` (tangente) y
-un desplazamiento de salto radial.
+`mw_planet_player` stores `pos`, `up` (radial normal), `heading` (tangent), and
+a radial jump offset.
 
-- **Movimiento**: `delta = heading·fwd + right·strafe`, con
+- **Movement**: `delta = heading·fwd + right·strafe`, with
   `right = normalize(cross(up, heading))`.
-- **Reanclaje**: `up = normalize(pos - center)`, `pos = center + up·(R+h(up)+jump)`.
-- **Transporte paralelo**: tras moverse, se proyecta `heading` sobre el nuevo
-  plano tangente y se normaliza. Caminar recto describe una geodésica (círculo
-  máximo) y, tras `2πR`, se vuelve exactamente al inicio.
-- **Salto/gravedad**: `jump` es altura sobre la superficie; la gravedad apunta
-  al centro.
-- **Vueltas**: `traveled` acumula la longitud recorrida; al superar
-  `2πR·(laps+1)` sube el contador y se muestra `¡VUELTA COMPLETA!`.
-  `home_distance` (distancia 3D al punto de partida) se muestra en el HUD.
+- **Re-anchoring**: `up = normalize(pos - center)`, `pos = center + up·(R+h(up)+jump)`.
+- **Parallel transport**: after moving, `heading` is projected onto the new
+  tangent plane and normalized. Walking straight traces a geodesic (great
+  circle) and, after `2πR`, returns exactly to the start.
+- **Jump/gravity**: `jump` is height above the surface; gravity points toward
+  the center.
+- **Laps**: `traveled` accumulates distance walked; crossing `2πR·(laps+1)`
+  increments the counter and displays `¡VUELTA COMPLETA!`. `home_distance` (3D
+  distance to the starting point) is shown on the HUD.
 
-La baliza de inicio es un poste 3D de dos quads cruzados, colocado unos metros
-delante del spawn para que se vea desde el primer frame; al completar la vuelta
-el jugador pasa junto a ella y `home ≈ 0`.
+The start beacon is a 3D post made of two crossed quads, placed a few meters
+in front of the spawn so it is visible from the first frame; upon completing a
+lap the player passes right next to it and `home ≈ 0`.
 
-### 6.5.4 Validación automática
+### 6.5.4 Automated Validation
 
-`mw3d_headless --planettest` simula 6.470 frames con avance + correr:
+`mw3d_headless --planettest` simulates 6,470 frames walking forward + running:
 
 ```text
 PLANET TEST: laps=1 traveled=754 circ=754 home=2
 PLANET TEST: OK (vuelta completa, regreso al inicio)
 ```
 
-Es decir: se recorre una circunferencia completa (754 u) y se regresa a 2 u del
-punto de inicio, sin teletransportes ni trucos de cámara.
+That is: a full circumference (754 u) is traveled and the player returns within
+2 u of the starting point, with no teleports or camera tricks.
 
-La caché de parches se valida aparte con `--cachetest`, que renderiza varios
-frames y comprueba que hay reutilización:
+The patch cache is validated separately with `--cachetest`, which renders
+several frames and verifies reuse:
 
 ```text
 CACHE TEST: hits=287 misses=41
 CACHE TEST: OK (reutiliza parches entre frames)
 ```
 
-### 6.5.5 Limitaciones
+### 6.5.5 Limitations
 
-- La caché es de tamaño fijo (384 parches en escritorio, 192 en DOS): si el planeta crece mucho o el LOD
-  pide más parches que la caché, habrá desalojos. El presupuesto de triángulos
-  (6.000) acota el conjunto visible.
-- Sin agua, sin colisión con props (los árboles son billboards).
-- Los billboards se orientan a la cámara en pantalla; cerca del horizonte su
-  "arriba" no coincide exactamente con la normal local.
-- En MS-DOS el quadtree con caché corre a ~35 FPS con un planeta y ~32 FPS con
-  el sistema de tres; el render fijo de la isla sigue cerca de 40–53 FPS.
+- The cache is fixed-size (384 patches on desktop, 192 on DOS): if the planet
+  grows very large or LOD requests more patches than the cache holds, evictions
+  will occur. The triangle budget (6,000) bounds the visible set.
+- No water, no prop collision (trees are billboards).
+- Billboards orient toward the camera on screen; near the horizon their "up"
+  does not match the local normal exactly.
+- On MS-DOS, the cached quadtree runs at ~35 FPS with one planet and ~32 FPS
+  with the three-body system; the fixed island renderer remains around 40–53
+  FPS.
 
 ---
 
-## 6.6 Sistema de planetas y origen flotante (`mw_system`)
+## 6.6 Planetary System and Floating Origin (`mw_system`)
 
-La escena planetaria es un **sistema de tres cuerpos** en posiciones relativas
-fijas:
+The planetary scene is a **three-body system** at fixed relative positions:
 
 ```c
 typedef struct {
     mw_planet planets[3];
-    mw_vec3 rel[3];     // posiciones relativas en el sistema
-    int active;         // planeta donde camina el jugador
-    int rebases;        // veces que se ha rebasado el origen
+    mw_vec3 rel[3];     // relative positions in the system
+    int active;         // planet the player is walking on
+    int rebases;        // number of times the origin has been rebased
 } mw_system;
 ```
 
-### 6.6.1 Rebase del origen
+### 6.6.1 Origin Rebasing
 
 `mw_system_set_active`:
 
-1. Cambia el planeta activo.
-2. Recoloca los centros: `center[i] = rel[i] - rel[active]`.
-3. Deja el planeta activo en **(0,0,0)** y los demás a su alrededor.
-4. Limpia la caché de parches y el jugador reaparece en la superficie activa.
-5. Incrementa `rebases` (se muestra en el HUD).
+1. Switches the active planet.
+2. Repositions centers: `center[i] = rel[i] - rel[active]`.
+3. Places the active planet at **(0,0,0)** and the others around it.
+4. Clears the patch cache and respawns the player on the active surface.
+5. Increments `rebases` (shown on the HUD).
 
-Así las coordenadas locales del jugador y de la cámara se mantienen pequeñas
-(~radio del planeta) aunque el sistema crezca. Al cambiar de planeta el
-universo se reexpresa respecto al nuevo origen; no se acumulan offsets.
+This keeps local player and camera coordinates small (~planet radius) even as
+the system grows. When switching planets the universe is re-expressed relative
+to the new origin; no offsets accumulate.
 
-### 6.6.2 Caché compartida por cuerpo
+### 6.6.2 Shared Per-Body Cache
 
-La caché global se indexa por `body_id` además de cara/nivel/ix/iy. El planeta
-activo y los dos lejanos comparten las 384 entradas de escritorio (192 en DOS).
-Al rebasar se llama a
-`mw_planet_cache_clear()` para evitar mezclar parches de configuraciones
-antiguas y el *thrashing* del primer frame.
+The global cache is indexed by `body_id` in addition to face/level/ix/iy. The
+active planet and the two distant ones share the 384 desktop entries (192 on
+DOS). When rebasing, `mw_planet_cache_clear()` is called to avoid mixing
+patches from old configurations and first-frame *thrashing*.
 
-### 6.6.3 Render cerca/lejos
+### 6.6.3 Near/Far Rendering
 
-Cada planeta decide su modo según la altitud de la cámara sobre su superficie:
+Each planet chooses its mode based on camera altitude above its surface:
 
-- **Cerca** (`alt < 35`): niebla desde el horizonte real, props y baliza. El
-  umbral es amplio para que el descenso y la transición de atmósfera ya
-  muestren detalle de superficie antes de tocar el suelo.
-- **Lejos**: sin niebla, sin props/baliza, quadtree con LOD grueso (una hoja
-  por cara a ~160–220 u). Igual se ve la esfera completa con textura y sombra
-  solar.
+- **Near** (`alt < 35`): fog from the actual horizon, props, and beacon. The
+  threshold is wide so descent and atmospheric transition already show surface
+  detail before touchdown.
+- **Far**: no fog, no props/beacon, coarse-LOD quadtree (one leaf per face at
+  ~160–220 u). The full sphere is still visible with texture and sun shading.
 
-La cámara está siempre sobre el planeta activo, así que solo él entra en modo
-"cerca"; los demás aparecen como cuerpos en el cielo. La dirección global del
-sol se eligió para que el planeta vecino de la vista inicial quede iluminado.
+The camera is always on the active planet, so only it enters "near" mode; the
+others appear as bodies in the sky. The global sun direction was chosen so that
+the neighboring planet in the initial view is illuminated.
 
-### 6.6.4 Controles y HUD
+### 6.6.4 Controls and HUD
 
-- `R`: cambia el planeta activo (y rebasea el origen) **solo a pie**.
-- `F`: entra en vuelo desde el suelo o inicia el aterrizaje durante el vuelo.
-- `Espacio`: salta a pie o aterriza en vuelo (equivalente a `F`).
-- El HUD muestra `PLANETA n/3`, progreso de vuelta, vueltas, distancia al
-  inicio, rebases y la pista de controles. En vuelo muestra velocidad, planeta
-  más cercano y altura; durante el descenso, el planeta destino.
-- La baliza de inicio de cada planeta se hereda de `mw_planet`.
+- `R`: switches the active planet (and rebases the origin) **on foot only**.
+- `F`: enters flight from the ground or initiates landing while in flight.
+- `Space`: jumps on foot or lands in flight (equivalent to `F`).
+- The HUD displays `PLANETA n/3`, lap progress, laps, distance to start,
+  rebases, and the control hint. In flight it shows speed, nearest planet, and
+  altitude; during descent, the destination planet.
+- Each planet's start beacon is inherited from `mw_planet`.
 
-### 6.6.5 Vuelo libre y aterrizaje (`mw_app`)
+### 6.6.5 Free Flight and Landing (`mw_app`)
 
-El vuelo vive en `mw_app` y reutiliza la cámara de base libre que ya usaban
-los portales (`mw_camera_set_basis`), sin añadir estado al jugador esférico:
+Flight lives in `mw_app` and reuses the free-basis camera already used by
+portals (`mw_camera_set_basis`), without adding state to the spherical player:
 
 ```c
 int flying, landing;
@@ -514,32 +513,32 @@ mw_vec3 l_from_pos, l_to_pos, l_from_up, l_to_up, l_from_fwd, l_to_fwd;
 fx landing_t;
 ```
 
-- **Despegue**: `mw_app_enter_flight` toma la base actual (a pie o cámara
-  libre), coloca la nave 6 u por encima de la altura de ojos (≈7,7 u sobre la
-  superficie) y activa `flying`.
-- **Vuelo**: `WASD` desplaza, `Q`/`E` sube/baja, las flechas aplican yaw/pitch
-  a la base de la nave. Velocidad base 30 u/s, turbo 70 u/s con `Shift`; al
-  combinar ejes se normaliza el paso (0,707 / 0,577). Cada frame se corrige la
-  posición contra las tres esferas para no atravesar la superficie.
-- **Planeta cercano**: `flight_nearest` recorre los tres centros y calcula
-  `gap = |pos - center| - radio_superficie(dir)`, guardando índice, altura y
-  dirección. El HUD usa ese resultado.
-- **Aterrizaje**: `mw_app_start_landing` solo acepta si `gap <= 8 u`; si no,
-  muestra `ACERQUESE A UN PLANETA`. Con el destino fijado, guarda los vectores
-  de origen y destino (posición, `up` y `fwd` tangente) e inicia un temporizador
-  de 0,9 s.
-- **Transición**: cada frame avanza `t` y aplica smoothstep (`3t² - 2t³`) a
-  posición y base. Al llegar a 1 se llama a `mw_system_set_active`, se coloca
-  al jugador con `mw_planet_player_place` (que proyecta el heading sobre el
-  plano tangente) y se vuelve al modo a pie. El rebase deja el nuevo planeta en
-  el origen y limpia la caché de parches.
-- El render decide cerca/lejos por altitud, así que el planeta destino gana
-  detalle y niebla durante la aproximación sin cambiar de escena.
+- **Takeoff**: `mw_app_enter_flight` takes the current basis (on foot or free
+  camera), places the ship 6 u above eye height (≈7.7 u above the surface), and
+  enables `flying`.
+- **Flight**: `WASD` translates, `Q`/`E` moves up/down, arrow keys apply
+  yaw/pitch to the ship basis. Base speed is 30 u/s, turbo 70 u/s with `Shift`;
+  combined axes normalize the step (0.707 / 0.577). Each frame the position is
+  clamped against the three spheres so it cannot clip through the surface.
+- **Nearest planet**: `flight_nearest` iterates over the three centers and
+  computes `gap = |pos - center| - surface_radius(dir)`, storing index,
+  altitude, and direction. The HUD uses this result.
+- **Landing**: `mw_app_start_landing` only accepts if `gap <= 8 u`; otherwise
+  it displays `ACERQUESE A UN PLANETA`. With the target locked, it saves the
+  source and target vectors (position, `up`, and tangent `fwd`) and starts a
+  0.9 s timer.
+- **Transition**: each frame advances `t` and applies smoothstep (`3t² - 2t³`)
+  to position and basis. Upon reaching 1 it calls `mw_system_set_active`, places
+  the player with `mw_planet_player_place` (which projects heading onto the
+  tangent plane), and returns to on-foot mode. Rebasing puts the new planet at
+  the origin and clears the patch cache.
+- Rendering selects near/far by altitude, so the destination planet gains detail
+  and fog during approach without switching scenes.
 
-### 6.6.6 Validación automática
+### 6.6.6 Automated Validation
 
-`mw3d_headless --systemtest` cambia de planeta dos veces y comprueba que el
-activo está siempre en el origen:
+`mw3d_headless --systemtest` switches planets twice and verifies that the
+active one is always at the origin:
 
 ```text
 SYSTEM TEST: active 0->1->2 rebases 0->1->2
@@ -547,57 +546,60 @@ SYSTEM TEST: centros activos (0,0,0) (0,0,0) (0,0,0)
 SYSTEM TEST: OK (planeta activo rebasado al origen)
 ```
 
-`mw3d_headless --flighttest` despega, pide aterrizaje y avanza frames hasta
-completar la transición; comprueba que se sale del vuelo y se vuelve a pie:
+`mw3d_headless --flighttest` takes off, requests landing, and advances frames
+until the transition completes; verifies it exits flight and returns to on-foot
+mode:
 
 ```text
 FLIGHT TEST: flying=1 landing=1 frames=55 done=1
 FLIGHT TEST: OK (despegue, descenso y aterrizaje)
 ```
 
-### 6.6.7 Limitaciones
+### 6.6.7 Limitations
 
-- El vuelo es cinemático: sin inercia, gravedad, combustible ni combate.
-- El aterrizaje exige `gap <= 8 u`; no hay aproximación automática ni
-  autopiloto, y la transición es visual (smoothstep), no física.
-- La atmósfera es un descenso suave con niebla de superficie; no hay
-  dispersión volumétrica, nubes ni reentrada.
-- Sin órbitas dinámicas; las posiciones relativas son estáticas.
-- El estado de cada planeta (vueltas, props) no se conserva entre visitas: al
-  aterrizar se reinicia el jugador.
-
----
-
-## 6.7 Mundo vivo y partículas
-
-La escena 4 (`mw_living`) es un pueblo de escritorio sobre una llanura con una
-carretera en anillo de 40 u de radio, mar al este y un volcán en la costa.
-
-- **Casas**: 11 instancias estáticas de `world/house.mdl`.
-- **Coches**: 8 agentes (6 coches, 2 furgonetas/ambulancias) que recorren el
-  anillo; la posición/yaw se calcula desde una distancia acumulada.
-- **Personas**: 12 instancias de `trooper.mdl` caminando por la acera interior;
-  comparten el frame de animación actual.
-- **Barcos**: 3 instancias de `world/boat.mdl` en una ruta circular en el mar,
-  con balanceo por seno.
-- **Avión**: `world/plane.mdl` en un círculo de radio 62 u a 26 u de altura.
-- **Partículas**: `mw_particles` mantiene un pool estático de 192 partículas de
-  humo/lava; el volcán emite cada 0,12 s, la lava cae con gravedad y el humo
-  se expande. Se dibujan como billboards, así que funcionan en software y GL.
-- **Agua**: la superficie es un plano de 6×16 celdas con UV animadas; en GL 3.3
-  se dibuja con shader (UVs onduladas, mezcla profundidad/superficie, brillo).
-  Si la cámara baja de `sea_level`, se activa la niebla subacuática, el shader
-  cambia de paleta y se compone un overlay azul (software: tinte ditherizado).
-- **Instancing**: las entidades llaman a `mw_model_draw_instances()`. En GL 3.3
-  se agrupan por modelo/frame/textura, se construye un VBO de malla y se dibuja
-  con `glDrawArraysInstanced` y una matriz 4×4 por instancia; en software/GL1
-  se cae a `mw_model_draw` por entidad.
+- Flight is kinematic: no inertia, gravity, fuel, or combat.
+- Landing requires `gap <= 8 u`; there is no automatic approach or autopilot,
+  and the transition is visual (smoothstep), not physical.
+- The atmosphere is a smooth descent with surface fog; there is no volumetric
+  scattering, clouds, or reentry.
+- No dynamic orbits; relative positions are static.
+- Per-planet state (laps, props) is not preserved between visits: landing
+  resets the player.
 
 ---
 
+## 6.7 Living World and Particles
+
+Scene 4 (`mw_living`) is a desktop town on a flat plain with a ring road of
+radius 40 u, sea to the east, and a volcano on the coast.
+
+- **Houses**: 11 static instances of `world/house.mdl`.
+- **Cars**: 8 agents (6 cars, 2 vans/ambulances) driving around the ring;
+  position/yaw is computed from accumulated distance.
+- **People**: 12 instances of `trooper.mdl` walking along the inner sidewalk;
+  they share the current animation frame.
+- **Boats**: 3 instances of `world/boat.mdl` on a circular route at sea, with
+  sine-wave bobbing.
+- **Airplane**: `world/plane.mdl` flying a circle of radius 62 u at 26 u
+  altitude.
+- **Particles**: `mw_particles` keeps a static pool of 192 smoke/lava
+  particles; the volcano emits every 0.12 s, lava falls under gravity, and
+  smoke expands. Drawn as billboards, so they work in both software and GL.
+- **Water**: the surface is a 6×16-cell plane with animated UVs; in GL 3.3 it
+  is drawn with a shader (rippling UVs, depth/surface blending, specular
+  highlight). If the camera drops below `sea_level`, underwater fog activates,
+  the shader switches palette, and a blue overlay is composited (software:
+  dithered tint).
+- **Instancing**: entities call `mw_model_draw_instances()`. In GL 3.3 they are
+  grouped by model/frame/texture, a mesh VBO is built, and they are drawn with
+  `glDrawArraysInstanced` and a 4×4 matrix per instance; in software/GL1 it
+  falls back to `mw_model_draw` per entity.
+
+---
 
 
-### 7.1 Interfaz
+
+### 7.1 Interface
 
 ```c
 void mw_render_begin(const mw_camera *cam);
@@ -610,137 +612,135 @@ int  mw_render_project_region(const mw_camera *cam, const mw_vertex *pts,
                               int n, const mw_region *base, mw_region *out);
 ```
 
-Un backend de consola solo necesita implementar esas cuatro operaciones (o sus
-equivalentes). El resto del motor no sabe si dibuja píxeles, quads de PS1 o
-triángulos de PowerVR.
+A console backend only needs to implement these operations (or their
+equivalents). The rest of the engine does not know whether it is drawing
+pixels, PS1 quads, or PowerVR triangles.
 
-En escritorio, `mw_render_set_backend()` registra el vtable de hardware
-(OpenGL/WGL). El motor sigue calculando cámaras, regiones, estadísticas y el
-HUD; el backend solo recibe primitivas y el recorte convexo actual. Si no hay
-backend, todo pasa por el rasterizador software.
+On desktop, `mw_render_set_backend()` registers the hardware vtable
+(OpenGL/WGL). The engine still computes cameras, regions, statistics, and the
+HUD; the backend only receives primitives and the current convex clip region.
+If no backend is set, everything goes through the software rasterizer.
 
-`mw_camera` puede usar `yaw/pitch` (escenas planas) o una base explícita
-`right/up/fwd` (`custom = 1`) para planetas y cámaras libres; `space = 1`
-selecciona el cielo estrellado. El pipeline de primitivas es el mismo.
+`mw_camera` can use `yaw/pitch` (flat scenes) or an explicit `right/up/fwd`
+basis (`custom = 1`) for planets and free cameras; `space = 1` selects the
+starfield sky. The primitive pipeline is the same.
 
-### 7.2 Pipeline por primitiva
+### 7.2 Per-Primitive Pipeline
 
-1. **Mundo → vista**: trasladar por la cámara y proyectar sobre
-   `right/up/fwd` (que en escenas planas se derivan de `-yaw` y `-pitch`).
-2. **Recorte 3D**: plano near (`z >= 1.0`) + 4 planos laterales del frustum
-   derivados de `cam.focal`.
-3. **Proyección**: `sx = W/2 + (x·focal)/z`, `sy = H/2 − (y·focal)/z`, con el
-   producto en 64 bits antes de dividir para no desbordar con coordenadas
-   grandes. La base de cámara se cachea una vez por frame y `mw_camera_view`
-   la reutiliza en todo el mundo (terreno, planetas, streaming, entidades).
-4. **Recorte 2D** contra la región convexa (portal o pantalla).
-5. **Rasterizado** por scanlines con interpolación afín de UV, sombra y niebla.
+1. **World → view**: translate by camera position and project onto
+   `right/up/fwd` (derived from `-yaw` and `-pitch` in flat scenes).
+2. **3D clipping**: near plane (`z >= 1.0`) + 4 side frustum planes derived
+   from `cam.focal`.
+3. **Projection**: `sx = W/2 + (x·focal)/z`, `sy = H/2 − (y·focal)/z`, with the
+   product computed in 64 bits before dividing to avoid overflowing with large
+   coordinates. The camera basis is cached once per frame and `mw_camera_view`
+   reuses it throughout the world (terrain, planets, streaming, entities).
+4. **2D clipping** against the convex region (portal or screen).
+5. **Rasterization** by scanlines with affine UV, shade, and fog interpolation.
 
-El **z-buffer** guarda `1/z` en 16 bits (lineal en pantalla, correcto para
-profundidad). Se eligió z-buffer en el backend software por robustez
-(terreno/agua/billboards); PS1 usaría ordering table y ordenación por
-profundidad, que el HAL permite implementar sin cambiar el mundo.
+The **z-buffer** stores `1/z` in 16 bits (linear in screen space, accurate for
+depth). A z-buffer was chosen for the software backend for robustness
+(terrain/water/billboards); PS1 would use an ordering table and depth sorting,
+which the HAL allows implementing without changing the world code.
 
-### 7.3 Sombreado y niebla
+### 7.3 Shading and Fog
 
-- `shade` 0..15 por vértice, interpolado.
-- `mw_shade_lut[16][256]` mueve cada color por su rampa de paleta.
-- Niebla por **dithering ordenado 8×8** hacia el color del horizonte
-  (`MW_FOG_INDEX`), con curva cuadrática para despejar el primer plano.
-- El cielo puede ser un degradado por filas (escenas planas) o un campo de
-  estrellas 3D con sol proyectado (`space = 1`), usado en el mini planeta.
+- `shade` 0..15 per vertex, interpolated.
+- `mw_shade_lut[16][256]` shifts each color along its palette ramp.
+- Fog via **8×8 ordered dithering** toward the horizon color (`MW_FOG_INDEX`),
+  with a quadratic curve to keep the foreground clear.
+- The sky can be a row-by-row gradient (flat scenes) or a 3D starfield with a
+  projected sun (`space = 1`), used on the mini planet.
 
-### 7.4 Paleta y texturas
+### 7.4 Palette and Textures
 
-- 256 colores: 16 grises, 16 de cielo, 14 rampas × 16 sombras.
-- Texturas procedurales al arrancar (hierba, arena, roca, agua, ladrillo,
-  panel metálico, techo, suelo, árbol), sin assets externos.
-- Fuente 5×7 incluida en ROM (sin cargar fuentes del sistema).
+- 256 colors: 16 grays, 16 sky, 14 ramps × 16 shades.
+- Procedural textures generated at startup (grass, sand, rock, water, brick,
+  metal panel, ceiling, floor, tree), with no external assets.
+- 5×7 font embedded in ROM (no system font loading).
 
 ### 7.5 Billboards
 
-Quad vertical orientado a cámara en espacio de vista, con color-key (índice 0).
-Se usa para árboles y vegetación; el mismo camino sirve para partículas,
-enemigos 2D o hierba.
+Vertical quad oriented to the camera in view space, with color-key (index 0).
+Used for trees and vegetation; the same path works for particles, 2D enemies,
+or grass.
 
 ---
 
-## 8. Entidades, físicas y entrada
+## 8. Entities, Physics, and Input
 
-### 8.1 Entidades
+### 8.1 Entities
 
-Pool fijo de 256 entidades (`mw_entity`), sin malloc. La demo usa billboards;
-la estructura admite futuros componentes (posición, velocidad, render, IA) con
+Fixed pool of 256 entities (`mw_entity`), no malloc. The demo uses billboards;
+the struct supports future components (position, velocity, render, AI) via
 bitmask.
 
-### 8.2 Físicas
+### 8.2 Physics
 
 `mw_player_update`:
 
-- movimiento relativo al yaw (WASD),
-- gravedad y salto en punto fijo,
-- altura del suelo por interpolación bilineal de la celda,
-- bloqueo de paso a agua profunda / borde del mundo.
+- yaw-relative movement (WASD),
+- fixed-point gravity and jump,
+- ground height by bilinear interpolation of the cell,
+- movement blocked by deep water / world edge.
 
-El modo interior es vuelo libre (Q/E) para inspeccionar portales; la colisión
-de paredes es una tarea pendiente (cilindro contra planos del sector).
+Interior mode is free flight (Q/E) for inspecting portals; wall collision is a
+pending task (cylinder against sector planes).
 
-`mw_planet_player` implementa el caso esférico: movimiento tangente, transporte
-paralelo de la dirección, salto radial y contador de vueltas. Se describe en la
-sección 6.5.3.
+`mw_planet_player` implements the spherical case: tangent movement, parallel
+transport of heading, radial jump, and lap counter. Described in section 6.5.3.
 
-### 8.3 Entrada
+### 8.3 Input
 
-Los backends solo rellenan `u8 mw_keys[MW_KEY_COUNT]`; `mw_input_update`
-genera acciones abstractas (`MW_ACT_FORWARD`, `MW_ACT_JUMP`, `MW_ACT_TOGGLE_SCENE`
-…). Portar a gamepad en consolas no toca la lógica.
+Backends only populate `u8 mw_keys[MW_KEY_COUNT]`; `mw_input_update` generates
+abstract actions (`MW_ACT_FORWARD`, `MW_ACT_JUMP`, `MW_ACT_TOGGLE_SCENE` …).
+Porting to console gamepads does not touch game logic.
 
-- **Win32**: `WM_KEYDOWN`/`WM_KEYUP`; `WM_MOUSEMOVE` y botones se convierten
-  a coordenadas del framebuffer 320×200 y viajan en `mw_input` (`mouse_x`,
+- **Win32**: `WM_KEYDOWN`/`WM_KEYUP`; `WM_MOUSEMOVE` and buttons are converted
+  to 320×200 framebuffer coordinates and passed in `mw_input` (`mouse_x`,
   `mouse_y`, `mouse_buttons`, `mouse_clicked`).
-- **MS-DOS**: `bioskey()` (sondeo del buffer de la BIOS, con typematic).
-  Se descartó el hook de IRQ1 porque los wrappers de DJGPP/DOSBox pueden
-  ejecutar el manejador en contextos con DS no válido; el sondeo es estable.
+- **MS-DOS**: `bioskey()` (BIOS buffer polling, with typematic). An IRQ1 hook
+  was discarded because DJGPP/DOSBox wrappers may execute the handler in
+  contexts with an invalid DS; polling is stable.
 
 ### 8.4 Audio
 
-`mw_audio` es independiente de la plataforma: expone efectos (`MW_SFX_STEP`,
-`ATTACK`, `HIT`, `HURT`, `LOOT`, `POTION`, `DOOR`, `LEVEL`, `MAGIC`), mute y
-contadores para tests. El juego solo llama a `mw_audio_play`; la plataforma
-instala un *sink*.
+`mw_audio` is platform-independent: it exposes sound effects (`MW_SFX_STEP`,
+`ATTACK`, `HIT`, `HURT`, `LOOT`, `POTION`, `DOOR`, `LEVEL`, `MAGIC`), mute, and
+test counters. The game only calls `mw_audio_play`; the platform installs a
+*sink*.
 
-- **Win32** (`mw_audio_win32.c`): sintetiza WAV PCM 8 bits mono a 11025 Hz en
-  buffers estáticos al arrancar y mezcla efectos (8 voces) con música
-  procedural en un anillo de 3 buffers de `waveOut`. Sin assets de audio ni
-  hilos propios.
-- **MS-DOS** (`main_dos.c`): traduce cada evento a un bip del altavoz de PC
-  programando el PIT (canal 2, modo 3) y lo apaga tras unos frames.
-- **Headless**: sink de prueba que solo contabiliza eventos.
+- **Win32** (`mw_audio_win32.c`): synthesizes 8-bit mono 11025 Hz PCM WAVs in
+  static buffers at startup and mixes SFX (8 voices) with procedural music into
+  a 3-buffer `waveOut` ring. No audio assets or separate threads.
+- **MS-DOS** (`main_dos.c`): maps each event to a PC speaker beep by
+  programming the PIT (channel 2, mode 3) and turns it off after a few frames.
+- **Headless**: test sink that only counts events.
 
-La UI de diálogo, inventario, diario y pausa dibuja botones con resaltado y
-consume clics en `mw_app`; la automapa y el diario se cierran con un clic. `Esc`
-abre el menú de pausa en la escena 5 (continuar, guardar, cargar, salir).
+The dialogue, inventory, journal, and pause UIs draw highlighted buttons and
+consume clicks in `mw_app`; the automap and journal close on click. `Esc` opens
+the pause menu in scene 5 (resume, save, load, quit).
 
 ---
 
-## 9. Backends por plataforma
+## 9. Platform Backends
 
-### 9.1 Windows (implementado)
+### 9.1 Windows (Implemented)
 
 `src/platform/win32/main_win32.c`:
 
-- ventana 976×639, cliente 960×600 (320×200 ×3),
-- framebuffer 8bpp → 32bpp con la paleta (LUT) y `SetDIBitsToDevice`,
-- reloj `QueryPerformanceCounter` a 60 Hz, `timeBeginPeriod(1)`,
-- teclado y ratón por mensajes Win32 (posiciones escaladas al framebuffer),
-- audio procedural con `winmm` (`mw_audio_win32.c`), mezcla de SFX y música y
-  mute con `N`,
-- selección de backend con `--renderer gl|sw` y captura con
+- 976×639 window, 960×600 client area (320×200 ×3),
+- 8bpp → 32bpp framebuffer conversion via palette (LUT) and `SetDIBitsToDevice`,
+- `QueryPerformanceCounter` clock at 60 Hz, `timeBeginPeriod(1)`,
+- keyboard and mouse via Win32 messages (positions scaled to framebuffer),
+- procedural audio with `winmm` (`mw_audio_win32.c`), SFX and music mixing, and
+  mute with `N`,
+- backend selection via `--renderer gl|sw` and capture via
   `--shot ruta.ppm --frames N`.
 
-### 9.1.1 Backend OpenGL por hardware (`src/platform/win32/mw_gl.c`)
+### 9.1.1 Hardware OpenGL Backend (`src/platform/win32/mw_gl.c`)
 
-El vtable de `mw_render_backend` desacopla el motor de OpenGL:
+The `mw_render_backend` vtable decouples the engine from OpenGL:
 
 ```c
 typedef struct mw_render_backend {
@@ -753,202 +753,201 @@ typedef struct mw_render_backend {
 } mw_render_backend;
 ```
 
-Decisiones:
+Decisions:
 
-- **OpenGL 3.3 compatibility + fallback 1.1**: al crear el contexto se intenta
-  un perfil 3.3 compatibility con `wglCreateContextAttribsARB`; si falla, se
-  usa el contexto WGL clásico. Con 3.3 se cargan VBO/VAO/shaders/instancing;
-  sin él todo sigue funcionando con fixed-function.
-- **Matrices**: la vista usa una base `right/up/fwd` y `glFrustum`; la cámara
-  del motor mira a **+Z**, así que la tercera fila del modelview es `-fwd`
-  (OpenGL espera la cámara hacia `-Z`).
-- **Texturas**: los buffers 8bpp (procedurales y `.mwtex`) se convierten a RGBA
-  con `mw_pal_rgb` y se suben una vez por `generation`; filtrado `GL_NEAREST`.
-- **Portales**: la región convexa se dibuja en el **stencil buffer** con
-  `GL_TRIANGLE_FAN`; la geometría se dibuja con `GL_EQUAL` a 1. Es el
-  equivalente hardware del recorte 2D exacto del software.
-- **Instancing**: `mw_model_draw_instances()` agrupa las instancias por modelo,
-  frame y textura; construye un VBO de malla (pos/UV/luz) y dibuja con
-  `glDrawArraysInstanced` usando una matriz 4×4 por instancia. La animación se
-  agrupa por frame (los peatones comparten el frame actual) y el resto cae a
-  `mw_model_draw` por instancia.
-- **Shader de agua**: los triángulos con `MW_TEX_WATER` se recolectan y se
-  dibujan al final con un shader que desplaza UVs con `uTime`, mezcla
-  profundidad/superficie y aplica niebla. Si el shader no compila, se usa el
-  camino fixed-function con UVs animadas.
-- **Subacuático**: si la cámara baja del nivel del mar, la niebla pasa a azul
-  oscuro, el shader de agua cambia de paleta y se compone un overlay azul
-  translúcido sobre el 3D (el HUD queda por encima). En software se aplica un
-  tinte ditherizado al framebuffer.
-- **HUD**: el framebuffer 8bpp se limpia con el índice `MW_HUD_TRANSPARENT`
-  (255); el HUD escribe sus colores normales y se compone como una textura
-  RGBA con alpha 0 en el índice transparente. Así los fondos negros del HUD
-  siguen siendo opacos.
-- **Niebla**: por coordenada de niebla de vértice (`glFogCoordfEXT` o
-  `glFogCoordf`, con fallback a niebla lineal por distancia si no existe la
-  extensión). El color es el de la paleta del horizonte (`MW_FOG_SPACE` en la
-  escena planetaria, `MW_FOG_INDEX` en el resto) y el nivel 0..15 es el mismo
-  `vertex.fog` que calcula el motor para software; el agua lo interpola en su
-  shader. Bajo el agua se mantiene la niebla teal por distancia 0,5–18 u.
-- **Cielo**: degradado por vértices con el mismo horizonte calculado desde
-  `pitch`; en el espacio se dibujan estrellas deterministas y el sol.
-- **Sin estado en el motor**: `world/`, `game/` y `render/` no incluyen
-  `windows.h` ni `GL/gl.h`. Un backend Vulkan puede implementar el mismo
-  vtable y el mismo contrato de instancing (`mw_model_set_instance_backend`).
+- **OpenGL 3.3 compatibility + 1.1 fallback**: context creation tries a 3.3
+  compatibility profile via `wglCreateContextAttribsARB`; if it fails, it falls
+  back to a classic WGL context. With 3.3, VBO/VAO/shaders/instancing are
+  loaded; without it everything continues to work with fixed-function.
+- **Matrices**: the view uses a `right/up/fwd` basis and `glFrustum`; the
+  engine camera looks toward **+Z**, so the third row of the modelview matrix
+  is `-fwd` (OpenGL expects the camera looking toward `-Z`).
+- **Textures**: 8bpp buffers (procedural and `.mwtex`) are converted to RGBA
+  using `mw_pal_rgb` and uploaded once per `generation`; `GL_NEAREST`
+  filtering.
+- **Portals**: the convex region is drawn into the **stencil buffer** with
+  `GL_TRIANGLE_FAN`; geometry is drawn with `GL_EQUAL` against 1. This is the
+  hardware equivalent of the software renderer's exact 2D clip.
+- **Instancing**: `mw_model_draw_instances()` groups instances by model, frame,
+  and texture; builds a mesh VBO (pos/UV/light) and draws with
+  `glDrawArraysInstanced` using a 4×4 matrix per instance. Animation is grouped
+  by frame (pedestrians share the current frame), and the rest falls back to
+  `mw_model_draw` per instance.
+- **Water shader**: triangles with `MW_TEX_WATER` are collected and drawn last
+  with a shader that scrolls UVs with `uTime`, blends depth/surface colors, and
+  applies fog. If the shader fails to compile, it falls back to the
+  fixed-function path with animated UVs.
+- **Underwater**: if the camera drops below sea level, fog switches to dark
+  blue, the water shader switches palette, and a translucent blue overlay is
+  composited over the 3D scene (HUD stays on top). In software, a dithered tint
+  is applied to the framebuffer.
+- **HUD**: the 8bpp framebuffer is cleared to `MW_HUD_TRANSPARENT` (255); the
+  HUD writes its normal colors and is composited as an RGBA texture with alpha
+  0 at the transparent index. That keeps black HUD backgrounds opaque.
+- **Fog**: per-vertex fog coordinate (`glFogCoordfEXT` or `glFogCoordf`, with
+  fallback to linear distance fog if the extension is missing). The color comes
+  from the horizon palette (`MW_FOG_SPACE` in the planetary scene,
+  `MW_FOG_INDEX` elsewhere) and level 0..15 is the same `vertex.fog` the engine
+  computes for software; water interpolates it in its shader. Underwater keeps
+  teal distance fog from 0.5–18 u.
+- **Sky**: vertex-colored gradient using the same horizon computed from
+  `pitch`; in space, deterministic stars and the sun are drawn.
+- **Stateless engine**: `world/`, `game/`, and `render/` do not include
+  `windows.h` or `GL/gl.h`. A Vulkan backend can implement the same vtable and
+  the same instancing contract (`mw_model_set_instance_backend`).
 
-### 9.2 MS-DOS (implementado)
+### 9.2 MS-DOS (Implemented)
 
 `src/platform/dos/main_dos.c`:
 
-- VGA Mode 13h (320×200×256) vía BIOS `int 10h` a través de DPMI,
-- paleta de 6 bits en los registros DAC (`0x3C8/0x3C9`),
-- framebuffer lineal en `0xA0000` con `__djgpp_nearptr_enable()` + `memcpy`,
-- teclado `bioskey()`, reloj `uclock()`,
-- `MW3DSHOT.EXE` escribe `SHOT.PPM` y sale, para validación automatizada.
+- VGA Mode 13h (320×200×256) via BIOS `int 10h` through DPMI,
+- 6-bit palette in the DAC registers (`0x3C8/0x3C9`),
+- linear framebuffer at `0xA0000` with `__djgpp_nearptr_enable()` + `memcpy`,
+- `bioskey()` keyboard, `uclock()` clock,
+- `MW3DSHOT.EXE` writes `SHOT.PPM` and exits, for automated validation.
 
-### 9.3 PS1 (siguiente)
+### 9.3 PS1 (Next)
 
-- Mantener `mw_render` para transformar y recortar.
-- Sustituir el rasterizado por emisión de `POLY_FT4`/`POLY_F3` a la OT.
-- Ordenar por `1/z` (o por distancia de sector) porque no hay Z-buffer.
-- Texturas 4/8bpp con CLUT; el generador de assets debe convertir la paleta.
-- Geometría ya subdividida (2 unidades) para mitigar el affine mapping nativo.
-- El mar y los billboards pueden usar semitransparencia por hardware.
+- Keep `mw_render` for transform and clipping.
+- Replace rasterization with emitting `POLY_FT4`/`POLY_F3` to the OT.
+- Sort by `1/z` (or by sector distance) because there is no Z-buffer.
+- 4/8bpp textures with CLUT; the asset generator must convert the palette.
+- Geometry is already subdivided (2 units) to mitigate native affine mapping.
+- Sea and billboards can use hardware semitransparency.
 
-### 9.4 Dreamcast (siguiente)
+### 9.4 Dreamcast (Next)
 
-- KallistiOS + GLdc o la API de PowerVR2.
-- `mw_render_tri` → `glVertex`/`glTexCoord` con pipeline fijo.
-- Z-buffer real; se puede desactivar el z-buffer software.
-- Texturas VQ/CLUT convertidas por herramienta.
+- KallistiOS + GLdc or the PowerVR2 API.
+- `mw_render_tri` → `glVertex`/`glTexCoord` with fixed pipeline.
+- Real Z-buffer; the software z-buffer can be disabled.
+- VQ/CLUT textures converted by tool.
 
-### 9.5 N64 (siguiente)
+### 9.5 N64 (Next)
 
-- libdragon (RDP): agrupar por textura para no saturar TMEM (4 KB).
-- Texturas 32×32 o 64×64 con formatos CI4/CI8.
-- El núcleo y el mundo no cambian.
+- libdragon (RDP): group by texture to avoid saturating TMEM (4 KB).
+- 32×32 or 64×64 textures in CI4/CI8 formats.
+- Core and world remain unchanged.
 
-### 9.6 Saturn (futuro)
+### 9.6 Saturn (Future)
 
-- VDP1 dibuja quads; convertir pares de triángulos en quads cuando sea posible.
-- Dos SH-2: el segundo puede llevar animación o colisiones (fuera del alcance
-  de esta entrega).
-
----
-
-## 10. Formatos y herramientas (implementado)
-
-El documento original insiste en **binario crudo** para consolas:
-
-- `modelo.bin` (`MDL3`): **implementado**. Cabecera de 56 bytes, vértices
-  `int16` cuantizados, UV por triángulo en 1/16 de texel, keyframes por
-  vértices, `bone_id` rígido, alineación a 4 bytes y lectura cero-copia desde
-  `mw_arena` (`src/render/mw_model.*`). El byte `pad` del triángulo es el índice
-  de textura cuando `flags & 4` (multi-material).
-- Conversor de PC `tools/mw_conv.py`: **implementado**. Importa glTF 2.0
-  (`.gltf`/`.glb`, con jerarquía, skinning y animaciones), OBJ, MD2, MD3 e IQM.
-  El runtime no lee ninguno de esos formatos. MD3 acepta offsets relativos o
-  absolutos, UV normalizadas o en texeles, y escala de vértices x16/x32/x64
-  detectada desde las cotas de frame.
-- Texturas externas `tools/mw_texgen.py` → `.mwtex`: índice 8bpp cuantizado a
-  la paleta del motor (128×128 o 256×256 potencia de 2). Se cargan en ranuras
-  `MW_TEX_*` y las comparten el software y OpenGL.
-- Galería de modelos: `assets/models/demo.mdl`, `trooper.mdl` (MD2 + PCX) y
-  `br_ambulance.mdl` (MD3 + 5 JPG) con `textures.json` para multi-material.
-- `nivel.bin`: pendiente (volcado directo de `mw_sector[]`, `mw_portal[]`,
-  celdas y props).
-- `textura.bin`: el `.mwtex` cubre la textura indexada; falta el CLUT de
-  consolas (PS1).
-- Editor: `build/motor3d_editor.exe` (Win32 nativo, sin dependencias) cubre
-  proyectos de los 5 tipos con vista previa viva, cámara interactiva, CLI y
-  `.bat` con parámetros reales; pendiente el exportador `.bin` y la colocación
-  visual de entidades/prefabs. Ver [`PLAN_RONDA_9.md`](PLAN_RONDA_9.md).
-
-El formato exacto, las correcciones al documento original y el uso del
-conversor están en [`FORMATOS_3D.md`](FORMATOS_3D.md).
+- VDP1 draws quads; convert triangle pairs into quads where possible.
+- Dual SH-2: the second CPU can handle animation or collision (out of scope for
+  this release).
 
 ---
 
-## 11. Pruebas y validación
+## 10. Formats and Tools (Implemented)
 
-- `mw3d_headless --selftest`: aritmética, trigonometría, arena, ruido, mundo,
-  regiones convexas y matrices.
-- `mw3d_headless --modeltest`: construye un MDL3 sintético de 2 frames, valida
-  bind, rechazo de magic/truncado y rasteriza el modelo.
-- `python tools/test_mw_conv.py` (`make convtest`): genera OBJ/glTF/GLB/MD2/
-  MD3/IQM sintéticos, ejecuta el conversor y valida cabecera, offsets, frames,
-  UV, skinning y animaciones.
-- `mw3d_headless --planettest`: 6.470 frames caminando/corriendo sobre el
-  planeta; verifica `laps=1` y regreso al inicio (`home < 5 u`).
-- `mw3d_headless --cachetest`: renderiza 8 frames y exige aciertos de caché
-  (`CACHE TEST: OK`). En movimiento la tasa de acierto ronda el 98%.
-- `mw3d_headless --systemtest`: cambia de planeta dos veces y verifica el
-  rebase del activo al origen y el contador de rebases.
-- `mw3d_headless --flighttest`: despega, inicia el aterrizaje y comprueba que
-  la transición termina en modo a pie (`FLIGHT TEST: OK`).
-- `mw3d_headless --scene 2 --flight ... --out`: captura vuelo para docs
+The original document insists on **raw binary** for consoles:
+
+- `modelo.bin` (`MDL3`): **implemented**. 56-byte header, quantized `int16`
+  vertices, per-triangle UVs in 1/16 texel units, vertex keyframes, rigid
+  `bone_id`, 4-byte alignment, and zero-copy read from `mw_arena`
+  (`src/render/mw_model.*`). The triangle's `pad` byte is the texture index
+  when `flags & 4` (multi-material).
+- PC converter `tools/mw_conv.py`: **implemented**. Imports glTF 2.0
+  (`.gltf`/`.glb`, with hierarchy, skinning, and animations), OBJ, MD2, MD3,
+  and IQM. The runtime does not read any of those formats. MD3 accepts relative
+  or absolute offsets, normalized or texel UVs, and x16/x32/x64 vertex scale
+  detected from frame bounds.
+- External textures `tools/mw_texgen.py` → `.mwtex`: 8bpp indexed quantized to
+  the engine palette (128×128 or 256×256 power of 2). Loaded into `MW_TEX_*`
+  slots and shared by software and OpenGL.
+- Model gallery: `assets/models/demo.mdl`, `trooper.mdl` (MD2 + PCX), and
+  `br_ambulance.mdl` (MD3 + 5 JPG) with `textures.json` for multi-material.
+- `nivel.bin`: pending (direct dump of `mw_sector[]`, `mw_portal[]`, cells,
+  and props).
+- `textura.bin`: `.mwtex` covers indexed textures; console CLUT (PS1) is still
+  missing.
+- Editor: `build/motor3d_editor.exe` (native Win32, no dependencies) covers
+  projects of all 5 types with live preview, interactive camera, CLI, and
+  `.bat` output with real parameters; the `.bin` exporter and visual entity/
+  prefab placement are pending. See [`PLAN_RONDA_9.md`](PLAN_RONDA_9.md).
+
+The exact format, corrections to the original document, and converter usage are
+in [`FORMATOS_3D.md`](FORMATOS_3D.md).
+
+---
+
+## 11. Testing and Validation
+
+- `mw3d_headless --selftest`: arithmetic, trigonometry, arena, noise, world,
+  convex regions, and matrices.
+- `mw3d_headless --modeltest`: builds a synthetic 2-frame MDL3, validates bind,
+  rejects bad magic/truncated input, and rasterizes the model.
+- `python tools/test_mw_conv.py` (`make convtest`): generates synthetic
+  OBJ/glTF/GLB/MD2/MD3/IQM files, runs the converter, and validates header,
+  offsets, frames, UVs, skinning, and animations.
+- `mw3d_headless --planettest`: 6,470 frames walking/running on the planet;
+  verifies `laps=1` and return to start (`home < 5 u`).
+- `mw3d_headless --cachetest`: renders 8 frames and requires cache hits
+  (`CACHE TEST: OK`). While moving, hit rate is around 98%.
+- `mw3d_headless --systemtest`: switches planets twice and verifies rebasing
+  the active planet to the origin and the rebase counter.
+- `mw3d_headless --flighttest`: takes off, starts landing, and verifies the
+  transition finishes in on-foot mode (`FLIGHT TEST: OK`).
+- `mw3d_headless --scene 2 --flight ... --out`: captures flight for docs
   (`docs/img/13_vuelo.png`).
-- `FLIGHT.conf` en MS-DOS ejecuta `MW3DSHOT.EXE -scene 2 -flight -up -down` y
-  escribe `FLIGHT.PPM` (`docs/img/14_dos_vuelo.png`).
-- `tests/test_render.c`: quad frontal, habitación y paleta en PPM.
-- `tests/vgatest.c`: prueba mínima de VGA Mode 13h + nearptr para DOS.
-- Capturas Windows: `build/shots/*.ppm` (headless) y ventana Win32.
-- Capturas MS-DOS: `MW3DSHOT.EXE` escribe `SHOT.PPM`; además se captura el
-  framebuffer real de RetroArch por comando de red (`SCREENSHOT`).
+- `FLIGHT.conf` on MS-DOS runs `MW3DSHOT.EXE -scene 2 -flight -up -down` and
+  writes `FLIGHT.PPM` (`docs/img/14_dos_vuelo.png`).
+- `tests/test_render.c`: front quad, room, and palette to PPM.
+- `tests/vgatest.c`: minimal VGA Mode 13h + nearptr test for DOS.
+- Windows captures: `build/shots/*.ppm` (headless) and Win32 window.
+- MS-DOS captures: `MW3DSHOT.EXE` writes `SHOT.PPM`; the actual RetroArch
+  framebuffer is also captured via network command (`SCREENSHOT`).
 
-Resultados: 320×200, ~1.900–2.100 triángulos en la isla, ~2.600–3.100 en el
-sistema planetario, ~53 FPS en Windows (blit GDI), ~40–53 FPS en DOSBox para
-la isla y ~32 FPS para el sistema planetario con caché.
+Results: 320×200, ~1,900–2,100 triangles on the island, ~2,600–3,100 in the
+planetary system, ~53 FPS on Windows (GDI blit), ~40–53 FPS in DOSBox for the
+island, and ~32 FPS for the planetary system with caching.
 
 ---
 
-## 12. Riesgos y decisiones abiertas
+## 12. Risks and Open Decisions
 
-| Tema | Decisión actual | Riesgo / siguiente paso |
+| Topic | Current decision | Risk / next step |
 |---|---|---|
-| Profundidad | z-buffer 1/z 16 bits | PS1 no lo tiene: backend OT con ordenación |
-| Texturas | afines, 8bpp, nearest | PS1 necesita CLUT y subdivisión (ya hecha) |
-| Agua | opaca, UV animadas | blending/dithering semitransparente |
-| Colisión interior | vuelo libre | cilindro vs planos/portales |
-| Memoria | estática + arena | streaming real de chunks y assets |
-| Trigonometría | tabla Q15 de 4096 en ROM | suficiente; sin FPU ni init runtime |
-| Fog | dither 8×8 al color del cielo | ajustar rampa artísticamente |
-| Modelos | MDL3 implementado (glTF/OBJ/MD2/MD3/IQM offline) | una textura por modelo; esqueleto no residente |
-| Niveles | demo procedural | editor + binario crudo |
-| Audio | SFX + música mezclados en Win32 (`waveOut`); bips de PC speaker en DOS | Sound Blaster/AdLib y música en DOS |
-| Planeta | quadtree procedural + caché LRU por cuerpo | cache dimensionada al presupuesto; LOD por error de pantalla |
-| Sistema planetario | 3 cuerpos + rebase del activo al origen | vuelo 6DOF y aterrizaje con transición de 0,9 s; falta inercia/atmósfera física |
+| Depth | 16-bit 1/z z-buffer | PS1 lacks one: OT backend with sorting |
+| Textures | affine, 8bpp, nearest | PS1 needs CLUT and subdivision (already done) |
+| Water | opaque, animated UVs | semitransparent blending/dithering |
+| Interior collision | free flight | cylinder vs planes/portals |
+| Memory | static + arena | true chunk and asset streaming |
+| Trigonometry | 4096-entry Q15 table in ROM | sufficient; no FPU or runtime init |
+| Fog | 8×8 dither to sky color | tune ramp artistically |
+| Models | MDL3 implemented (glTF/OBJ/MD2/MD3/IQM offline) | one texture per model; skeleton not resident |
+| Levels | procedural demo | editor + raw binary |
+| Audio | SFX + music mixed on Win32 (`waveOut`); PC speaker beeps on DOS | Sound Blaster/AdLib and music on DOS |
+| Planet | procedural quadtree + LRU cache per body | cache sized to budget; screen-space error LOD |
+| Planetary system | 3 bodies + active origin rebasing | 6DOF flight and 0.9 s landing transition; inertia/physical atmosphere pending |
 
 ---
 
-## 13. Mapa con la hoja de ruta del documento
+## 13. Mapping to the Document Roadmap
 
-| Fase | Estado |
+| Phase | Status |
 |---|---|
-| 1. Núcleo matemático y memoria | ✅ implementado y testeado |
-| 2. Estructura del mundo (celdas + chunks + portales) | ✅ base implementada |
-| 3. HAL y prototipo software (PC/DOS) | ✅ implementado |
-| 4. Físicas, entidades, billboards | ✅ base (terreno + esfera + modelos MDL3); falta colisión interior |
-| 5. Herramientas y assets | 🟡 conversor MDL3, pack MWPK con RLE y lector; falta editor de niveles y más cargadores |
-| 6. Ports a consolas mínimas | 🔜 PS1, Dreamcast, N64 (HAL preparado) |
-| Mundo planetario | ✅ 3 cuerpos, quadtree LOD, niebla, rebase y vuelo/aterrizaje |
-| Audio, scripting, luces dinámicas | 🟡 SFX + música en Win32, PC speaker en DOS y UI con ratón; faltan scripting y luces |
+| 1. Math core and memory | ✅ implemented and tested |
+| 2. World structure (cells + chunks + portals) | ✅ base implemented |
+| 3. HAL and software prototype (PC/DOS) | ✅ implemented |
+| 4. Physics, entities, billboards | ✅ base (terrain + sphere + MDL3 models); interior collision pending |
+| 5. Tools and assets | 🟡 MDL3 converter, MWPK pack with RLE and reader; level editor and more loaders pending |
+| 6. Ports to minimum consoles | 🔜 PS1, Dreamcast, N64 (HAL ready) |
+| Planetary world | ✅ 3 bodies, quadtree LOD, fog, rebase, and flight/landing |
+| Audio, scripting, dynamic lights | 🟡 SFX + music on Win32, PC speaker on DOS, and mouse UI; scripting and lights pending |
 
 ---
 
-## 14. Cómo añadir un backend de consola
+## 14. How to Add a Console Backend
 
-1. Crear `src/platform/<consola>/main_<consola>.c` con el bucle principal,
-   entrada y presentación.
-2. Implementar los puntos del HAL (`begin`, `set_region`, `tri`, `billboard`,
-   `project_region`) en un archivo `backend_<consola>.c` reutilizando
-   `mw_camera_view` para no duplicar matemáticas.
-3. Mantener intactos `core/`, `world/` y `game/`.
-4. Ajustar `mw_config.h` (resolución, radio de render, niebla, límites de
-   memoria) por plataforma con `#ifdef`.
-5. Validar con `--selftest` (en el host) y una captura/volcado del primer frame.
+1. Create `src/platform/<console>/main_<console>.c` with the main loop, input,
+   and presentation.
+2. Implement the HAL entry points (`begin`, `set_region`, `tri`, `billboard`,
+   `project_region`) in a `backend_<console>.c` file reusing `mw_camera_view`
+   to avoid duplicating math.
+3. Leave `core/`, `world/`, and `game/` untouched.
+4. Tune `mw_config.h` (resolution, render radius, fog, memory limits) per
+   platform using `#ifdef`.
+5. Validate with `--selftest` (on the host) and a capture/dump of the first
+   frame.
 
-La separación actual ya respeta esa frontera: el juego y el mundo no incluyen
-cabeceras de Windows ni de DOS.
-
-
+The current separation already respects this boundary: the game and world do
+not include Windows or DOS headers.

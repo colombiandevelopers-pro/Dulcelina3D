@@ -1,103 +1,100 @@
-# Paquetes de assets MWPK
+# MWPK Asset Packages
 
-> **Proyecto:** Dulcelina 3d engine (c) copyright 2026 Colombian Developers  
-> **Licencia:** GNU General Public License, version 2 (GPL-2.0) — ver [`LICENSE`](../LICENSE)
+> **Project:** Dulcelina 3d engine (c) copyright 2026 Colombian Developers  
+> **License:** GNU General Public License, version 2 (GPL-2.0) — see [`LICENSE`](../LICENSE)
 
-Formato binario para agrupar assets del motor en un solo archivo. El lector
-vive en `src/core/mw_pack.c` y la herramienta de empaquetado en
-`tools/mw_pack.py`.
+Binary format for bundling engine assets into a single file. The reader
+lives in `src/core/mw_pack.c` and the packing tool in `tools/mw_pack.py`.
 
-## 1. Estructura
+## 1. Structure
 
-Todo es little-endian.
+Everything is little-endian.
 
 ```text
-cabecera (16 bytes)
-  u32 magic        "MWPK" (0x4B50574D al leer como u32)
+header (16 bytes)
+  u32 magic        "MWPK" (0x4B50574D when read as u32)
   u16 version      1
-  u16 count        numero de entradas (1..4096)
-  u32 data_offset  inicio de los datos
+  u16 count        number of entries (1..4096)
+  u32 data_offset  start of data
   u32 reserved     0
 
-entradas (32 bytes cada una, tras la cabecera)
-  char name[16]    nombre ASCII, NUL incluido
-  u32  offset      inicio de los datos dentro del pack
-  u32  size        bytes almacenados
-  u32  raw_size    bytes tras descomprimir
-  u8   type        0 datos, 1 modelo, 2 textura, 3 audio, 4 fuente
-  u8   flags       bit 0 = RLE, bit 1 = LZSS (excluyentes)
+entries (32 bytes each, after the header)
+  char name[16]    ASCII name, NUL included
+  u32  offset      start of data within the pack
+  u32  size        stored bytes
+  u32  raw_size    bytes after decompression
+  u8   type        0 data, 1 model, 2 texture, 3 audio, 4 font
+  u8   flags       bit 0 = RLE, bit 1 = LZSS (mutually exclusive)
   u16  reserved    0
 
-datos (alineados a 4 bytes)
+data (4-byte aligned)
 ```
 
-El lector valida que la tabla cabe en el archivo, que cada entrada no se sale
-del buffer, que `raw_size` no es cero, que `size <= raw_size` y que una entrada
-sin comprimir tiene `size == raw_size`. Devuelve punteros dentro del buffer
-original: no reserva memoria.
+The reader validates that the table fits inside the file, that each entry does
+not run past the buffer, that `raw_size` is non-zero, that `size <= raw_size`,
+and that an uncompressed entry has `size == raw_size`. It returns pointers into
+the original buffer: it does not allocate memory.
 
-## 2. Compresión
+## 2. Compression
 
-Solo se usa si reduce el tamaño, y una entrada usa RLE **o** LZSS, nunca ambos.
+Only used when it reduces size, and an entry uses RLE **or** LZSS, never both.
 
 ### RLE (flag 1)
 
 ```text
 byte != 0        literal
-00 00            un cero literal
-00 n v           repite v n veces (n = 1..255)
+00 00            single literal zero
+00 n v           repeats v n times (n = 1..255)
 ```
 
 ### LZSS (flag 2)
 
-Ventana de 4.095 bytes y longitud 3..18 contra la salida ya decodificada:
+4,095-byte window and length 3..18 against the already-decoded output:
 
 ```text
-bandera de 8 bits + 8 tokens
+8-bit flag + 8 tokens
 bit 1            literal: 1 byte
-bit 0            pareja: 2 bytes
-                 byte0 = offset bajo 8 bits
-                 byte1 = (offset alto 4 bits << 4) | (longitud - 3)
+bit 0            pair: 2 bytes
+                 byte0 = low 8 bits of offset
+                 byte1 = (high 4 bits of offset << 4) | (length - 3)
 ```
 
-Los bits de la bandera se consumen del más significativo al menos
-significativo. Permite solapes (offset menor que la longitud), útil para
-repeticiones.
+Flag bits are consumed from most significant to least significant. Overlapping
+matches (offset smaller than length) are allowed, which is useful for runs.
 
-Ambos decodificadores están acotados por la capacidad del destino y exigen
-que el resultado mida exactamente `raw_size`; un flujo truncado, un offset
-inválido o una capacidad insuficiente devuelven 0 y no escriben fuera del
-buffer.
+Both decoders are bounded by destination capacity and require the output to
+measure exactly `raw_size`; a truncated stream, an invalid offset, or
+insufficient capacity return 0 and do not write out of bounds.
 
-## 3. Uso
+## 3. Usage
 
 ```powershell
-# Empaquetar (nombre de entrada = basename en mayusculas)
+# Pack (entry name = uppercase basename)
 python tools/mw_pack.py build/assets.mwpk --rle assets/models/demo.mdl
 python tools/mw_pack.py build/assets.mwpk --lzss assets/models/demo.mdl
 
-# Validar y listar
+# Validate and list
 python tools/mw_pack.py build/assets.mwpk --list
 
-# Cargar en el motor (escritorio o headless)
+# Load in the engine (desktop or headless)
 build/motor3d.exe --scene 3 --pack build/assets.mwpk
 ```
 
-La plataforma posee el buffer del pack (`mw_pack_load_file`) y lo registra con
-`mw_pack_set_global`. `mw_model_load_file` consulta primero el pack global por
-ruta y basename sin distinguir mayúsculas; si no encuentra la entrada, cae al
-sistema de archivos. Así un mismo juego puede ejecutarse con assets sueltos
-durante el desarrollo o empaquetados en la distribución.
+The platform owns the pack buffer (`mw_pack_load_file`) and registers it with
+`mw_pack_set_global`. `mw_model_load_file` checks the global pack first by path
+and case-insensitive basename; if it does not find the entry, it falls back to
+the filesystem. This lets the same game run with loose assets during
+development or packed assets in distribution.
 
-En DOS el pack no se carga por defecto: el ejecutable conserva `DEMO.MDL` como
-archivo suelto y el lector compila sin reservar el buffer de 512 KB.
+On DOS the pack is not loaded by default: the executable keeps `DEMO.MDL` as a
+loose file and the reader compiles without reserving the 512 KB buffer.
 
-## 4. Pruebas
+## 4. Tests
 
 ```powershell
 build/mw3d_headless.exe --packtest
 ```
 
-Comprueba apertura, búsqueda exacta y por basename, lectura cruda, RLE, LZSS
-(roundtrip con un codificador de referencia), destino pequeño, magic corrupto,
-flujos truncados, flags RLE+LZSS y pack sin entradas.
+Verifies opening, exact and basename lookup, raw reads, RLE, LZSS (roundtrip
+with a reference encoder), small destination buffer, corrupted magic, truncated
+streams, RLE+LZSS flags, and an empty pack.

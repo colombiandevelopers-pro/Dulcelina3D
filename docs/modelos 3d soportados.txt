@@ -1,134 +1,134 @@
 Dulcelina 3d engine (c) copyright 2026 Colombian Developers
-Licencia: GNU General Public License, version 2 (GPL-2.0) - ver LICENSE
+License: GNU General Public License, version 2 (GPL-2.0) - see LICENSE
 
-NOTA DE IMPLEMENTACIÓN (posterior a este documento):
-  Este plan ya está implementado en MOTOR3D:
-  - Runtime: src/render/mw_model.h / mw_model.c (carga MDL3 desde mw_arena).
-  - Conversor de PC: tools/mw_conv.py (glTF/GLB, OBJ, MD2, MD3, IQM).
-  - Detalle del formato, correcciones y uso: docs/FORMATOS_3D.md.
-  Correcciones al código de ejemplo de este documento: el magic 0x4D444C33
-  produce "3LDM" (el correcto es 0x334C444D), la cabecera ocupa 56 bytes (no 48),
-  el triángulo ocupa 20 bytes (no 16) y la escala se aplica como
-  pos_fx = vert * scale (sin >> 16), con scale = paso por unidad cuantizada.
+IMPLEMENTATION NOTE (added after this document):
+  This plan is already implemented in MOTOR3D:
+  - Runtime: src/render/mw_model.h / mw_model.c (loads MDL3 from mw_arena).
+  - PC converter: tools/mw_conv.py (glTF/GLB, OBJ, MD2, MD3, IQM).
+  - Format details, corrections, and usage: docs/FORMATOS_3D.md.
+  Corrections to the example code in this document: the magic 0x4D444C33
+  produces "3LDM" (the correct value is 0x334C444D), the header is 56 bytes (not 48),
+  the triangle is 20 bytes (not 16), and the scale is applied as
+  pos_fx = vert * scale (without >> 16), with scale = step per quantized unit.
 
-Para alinearse con la arquitectura de MOTOR3D —que exige C99 puro, sin malloc en runtime, aritmética de punto fijo 16.16 y un límite de 2 MB de RAM en PS1—, el motor en consola no debe leer formatos estándar directamente en tiempo de ejecución, sino cargar su propio binario crudo (modelo.bin).
-El soporte de formatos conocidos debe resolverse en el pipeline de herramientas en PC (exportador/conversor offline).
+To align with the MOTOR3D architecture — which requires pure C99, no runtime malloc, 16.16 fixed-point arithmetic, and a 2 MB RAM limit on PS1 — the console engine should not read standard formats directly at runtime, but instead load its own raw binary (modelo.bin).
+Support for standard formats should be handled in the PC tools pipeline (offline exporter/converter).
 
-1. Formatos recomendados para el conversor en PC
+1. Recommended formats for the PC converter
 
-Estos son los formatos estándar que tu herramienta de PC debería importar para convertirlos a modelo.bin (vértices int16, UV en 1/16, keyframes y huesos rígidos):
+These are the standard formats your PC tool should import to convert into modelo.bin (int16 vertices, UVs in 1/16, keyframes, and rigid bones):
 
-Formato	Uso ideal en MOTOR3D	Por qué encaja con el núcleo
-glTF 2.0 (.gltf / .glb)	Estándar principal (modelos estáticos, jerarquías, animación esquelética).	Es moderno, ligero y fácil de parsear en C/C++ (por ejemplo, con cgltf.h de un solo archivo) para extraer nodos, huesos rígidos y cuantizar posiciones a int16.
-Wavefront .obj	Props estáticos, terreno decorativo o piezas arquitectónicas.	Texto plano trivial de parsear. Perfecto para pruebas rápidas de mallas sin animación.
-Quake 2 .md2 / Quake 3 .md3	Personajes y enemigos con animación por vértices (keyframes).	Fueron diseñados exactamente para el mismo presupuesto técnico (pocos polígonos, UV enteros/cuantizados y tabla de frames comprimidos), encajando directo con el rasterizador afín.
-IQM (Inter-Quake Model)	Personajes con huesos rígidos y animación esquelética.	Formato binario abierto pensado para motores C retro/indie; almacena matrices/cuaterniones y pesos listos para exportar sin la complejidad de FBX.
+Format	Ideal use in MOTOR3D	Why it fits the core
+glTF 2.0 (.gltf / .glb)	Primary standard (static models, hierarchies, skeletal animation).	It is modern, lightweight, and easy to parse in C/C++ (for example, with single-file cgltf.h) to extract nodes, rigid bones, and quantize positions to int16.
+Wavefront .obj	Static props, decorative terrain, or architectural pieces.	Plain text that is trivial to parse. Ideal for quick tests of meshes without animation.
+Quake 2 .md2 / Quake 3 .md3	Characters and enemies with vertex animation (keyframes).	They were designed for the exact same technical budget (low polygon count, integer/quantized UVs, and compressed frame table), fitting directly with the affine rasterizer.
+IQM (Inter-Quake Model)	Characters with rigid bones and skeletal animation.	Open binary format designed for retro/indie C engines; stores matrices/quaternions and weights ready to export without the complexity of FBX.
 
 
-2. Formatos que debes evitar
+2. Formats to avoid
 
-• FBX (.fbx) y Collada (.dae): Requieren SDKs pesados o parsers XML enormes. Es mejor exportar desde Blender a glTF o IQM y leer esos en tu conversor.
-• Carga directa en runtime (PS1/DOS): Parsear texto (.obj, .gltf) o descomprimir JSON en tiempo de ejecución fragmenta la memoria y viola la restricción de cero asignaciones dinámicas (malloc).
+• FBX (.fbx) and Collada (.dae): Require heavy SDKs or huge XML parsers. It is better to export from Blender to glTF or IQM and read those in your converter.
+• Direct loading at runtime (PS1/DOS): Parsing text (.obj, .gltf) or decompressing JSON at runtime fragments memory and violates the zero dynamic allocation (malloc) restriction.
 
-3. Flujo recomendado de conversión
+3. Recommended conversion workflow
 
-1. En Blender / Editor: Modelas con bajo conteo poligonal, texturas indexadas (o preparadas para la paleta de 256 colores) y triangulación explícita.
-2. Herramienta CLI en PC (mw_conv): Lee .glb, .obj o .md2, escala los vértices al rango int16 (o 8.8 / 16.16), convierte las UV a unidades de texel (1/16) y vuelca el archivo modelo.bin.
-3. En MOTOR3D (Runtime): El motor carga modelo.bin directo en el mw_arena (bump allocator) con un fread único y hace cast de punteros sin procesamiento extra.
-Si quieres, puedo ayudarte a:
-Definir la estructura exacta en C (struct) de modelo.bin (cabecera, vértices, UV y keyframes)Elegir un parser ligero en C99 para integrar en tu herramienta de PC
-Indícame qué tipo de animación (por vértices o por huesos) quieres priorizar primero.
-Probar sin personalización
+1. In Blender / Editor: Model with a low polygon count, indexed textures (or prepared for the 256-color palette), and explicit triangulation.
+2. PC CLI tool (mw_conv): Reads .glb, .obj, or .md2, scales vertices to int16 range (or 8.8 / 16.16), converts UVs to texel units (1/16), and dumps the modelo.bin file.
+3. In MOTOR3D (Runtime): The engine loads modelo.bin directly into mw_arena (bump allocator) with a single fread and casts pointers with no extra processing.
+If you want, I can help you:
+Define the exact C structure (struct) for modelo.bin (header, vertices, UVs, and keyframes)Choose a lightweight C99 parser to integrate into your PC tool
+Tell me which animation type (vertex or skeletal) you want to prioritize first.
+Try without personalization
 
-Definir la estructura exacta en C (struct) de modelo.bin (cabecera, vértices, UV y keyframes)
+Define the exact C structure (struct) for modelo.bin (header, vertices, UVs, and keyframes)
 
-Aquí tienes la definición exacta en C99 para modelo.bin, diseñada para respetar al pie de la letra las restricciones de MOTOR3D: alineación a 4 bytes (vital para MIPS/SH-2 en PS1, N64 y Saturn), cero malloc, lectura directa sobre mw_arena y cuantización int16 / 1/16.
+Here is the exact C99 definition for modelo.bin, designed to strictly respect MOTOR3D's constraints: 4-byte alignment (vital for MIPS/SH-2 on PS1, N64, and Saturn), zero malloc, direct reading over mw_arena, and int16 / 1/16 quantization.
 
-1. Diseño del archivo (mw_model_format.h)
+1. File layout (mw_model_format.h)
 
-El archivo está pensado como un bloque binario contiguo. Al cargarlo en mw_arena, solo necesitas resolver los desplazamientos (offsets) sin parsear nada:
+The file is designed as a contiguous binary block. When loaded into mw_arena, you only need to resolve the offsets without parsing anything:
 c
 #ifndef MW_MODEL_FORMAT_H
 #define MW_MODEL_FORMAT_H
 
 #include <stdint.h>
 
-#define MW_MODEL_MAGIC   0x4D444C33u /* "MDL3" en little-endian */
+#define MW_MODEL_MAGIC   0x4D444C33u /* "MDL3" in little-endian */
 #define MW_MODEL_VERSION 1u
 
-/* Banderas de capacidades del modelo */
+/* Model capability flags */
 enum {
     MW_MDL_FLAG_NONE      = 0,
-    MW_MDL_FLAG_KEYFRAMES = 1 << 0, /* Animacion por vertices (estilo MD2) */
-    MW_MDL_FLAG_BONES     = 1 << 1, /* Huesos rigidos asociados a vertices */
-    MW_MDL_FLAG_COLORKEY  = 1 << 2  /* Textura con indice 0 transparente */
+    MW_MDL_FLAG_KEYFRAMES = 1 << 0, /* Vertex animation (MD2-style) */
+    MW_MDL_FLAG_BONES     = 1 << 1, /* Rigid bones attached to vertices */
+    MW_MDL_FLAG_COLORKEY  = 1 << 2  /* Texture with transparent index 0 */
 };
 
-/* 1. Cabecera principal (48 bytes - alineada a 4 bytes) */
+/* 1. Main header (48 bytes - 4-byte aligned) */
 typedef struct {
     uint32_t magic;          /* MW_MODEL_MAGIC */
     uint16_t version;        /* MW_MODEL_VERSION */
-    uint16_t flags;          /* Combinacion de MW_MDL_FLAG_* */
+    uint16_t flags;          /* Combination of MW_MDL_FLAG_* */
 
-    uint16_t num_verts;      /* Vertices por frame */
-    uint16_t num_tris;       /* Triangulos totales */
-    uint16_t num_frames;     /* >= 1 (1 = modelo estatico) */
-    uint16_t num_bones;      /* 0 si no usa esqueleto */
+    uint16_t num_verts;      /* Vertices per frame */
+    uint16_t num_tris;       /* Total triangles */
+    uint16_t num_frames;     /* >= 1 (1 = static model) */
+    uint16_t num_bones;      /* 0 if no skeleton is used */
 
-    uint8_t  tex_id;         /* ID de textura o indice en CLUT */
-    uint8_t  pad0[3];        /* Relleno explicito para alineacion */
+    uint8_t  tex_id;         /* Texture ID or CLUT index */
+    uint8_t  pad0[3];        /* Explicit padding for alignment */
 
-    /* Escala global en punto fijo 16.16 para descompresion de vertices int16:
-       pos_fx = (int32_t)vert.x * scale_x >> 16 (o ajuste segun unidad) */
-    int32_t  scale[3];       /* X, Y, Z en 16.16 */
-    int32_t  origin[3];      /* Traslacion base / pivote en 16.16 */
+    /* Global 16.16 fixed-point scale for int16 vertex decompression:
+       pos_fx = (int32_t)vert.x * scale_x >> 16 (or adjusted per unit) */
+    int32_t  scale[3];       /* X, Y, Z in 16.16 */
+    int32_t  origin[3];      /* Base translation / pivot in 16.16 */
 
-    /* Offsets en bytes desde el inicio del archivo (siempre multiplos de 4) */
+    /* Byte offsets from start of file (always multiples of 4) */
     uint32_t off_tris;       /* -> mw_mdl_tri[num_tris] */
     uint32_t off_frames;     /* -> mw_mdl_frame[num_frames] */
     uint32_t off_verts;      /* -> mw_mdl_vert[num_frames * num_verts] */
 } mw_mdl_header;
 
-/* 2. Triangulo (16 bytes - alineado a 4 bytes)
-   Las UV viven en el triangulo (no en el vertice) para permitir costuras UV
-   sin duplicar vertices animados en cada frame. */
+/* 2. Triangle (16 bytes - 4-byte aligned)
+   UVs live in the triangle (not the vertex) to allow UV seams
+   without duplicating animated vertices on every frame. */
 typedef struct {
-    uint16_t v[3];           /* Indices de los 3 vertices (0 .. num_verts-1) */
-    uint8_t  flags;          /* 1 = doble cara, 2 = sin niebla, etc. */
-    uint8_t  pad;            /* Alineacion */
-    int16_t  u[3];           /* Coordenadas U en formato 12.4 (pasos de 1/16 texel) */
-    int16_t  v_tex[3];       /* Coordenadas V en formato 12.4 (pasos de 1/16 texel) */
+    uint16_t v[3];           /* Indices of the 3 vertices (0 .. num_verts-1) */
+    uint8_t  flags;          /* 1 = double-sided, 2 = no fog, etc. */
+    uint8_t  pad;            /* Alignment */
+    int16_t  u[3];           /* U coordinates in 12.4 format (1/16 texel steps) */
+    int16_t  v_tex[3];       /* V coordinates in 12.4 format (1/16 texel steps) */
 } mw_mdl_tri;
 
-/* 3. Descriptor de Keyframe (16 bytes - alineado a 4 bytes) */
+/* 3. Keyframe descriptor (16 bytes - 4-byte aligned) */
 typedef struct {
-    int16_t  bmin[3];        /* AABB minimo del frame (para culling rapido) */
-    int16_t  bmax[3];        /* AABB maximo del frame */
-    uint32_t first_vert;     /* Indice inicial en el arreglo global de vertices */
+    int16_t  bmin[3];        /* Minimum AABB of the frame (for fast culling) */
+    int16_t  bmax[3];        /* Maximum AABB of the frame */
+    uint32_t first_vert;     /* Starting index in the global vertex array */
 } mw_mdl_frame;
 
-/* 4. Vertice cuantizado (8 bytes - alineado a 4 bytes) */
+/* 4. Quantized vertex (8 bytes - 4-byte aligned) */
 typedef struct {
-    int16_t x, y, z;         /* Posicion cuantizada */
-    uint8_t light;           /* Iluminacion horneada (0..15) o indice normal */
-    uint8_t bone_id;         /* Hueso rigido asignado (0..255) para armas/partes */
+    int16_t x, y, z;         /* Quantized position */
+    uint8_t light;           /* Baked lighting (0..15) or normal index */
+    uint8_t bone_id;         /* Assigned rigid bone (0..255) for weapons/parts */
 } mw_mdl_vert;
 
 #endif /* MW_MODEL_FORMAT_H */
-Usa el código con precaución.
+Use code with caution.
 
-2. Decisiones clave de esta estructura
+2. Key design decisions for this structure
 
-• Alineación estricta a 4 bytes: En PC (x86/x64) leer un uint32_t desalineado funciona, pero en PS1 (MIPS R3000A) o Saturn (SH-2) provoca una excepción de hardware (Address Error). Todos los struct son múltiplos exactos de 4 bytes.
-• UVs por triángulo en 1/16 (int16_t): Guardar las UV en mw_mdl_tri en lugar de mw_mdl_vert evita tener que duplicar vértices animados cuando hay costuras de textura, ahorrando 8 bytes por vértice y por frame en RAM. El formato 12.4 permite texturas de hasta 2048×2048 con precisión sub-texel de 1/16.
-• Iluminación horneada (light 0..15): Coincide directamente con mw_shade_lut[16][256] de tu rasterizador, evitando calcular productos punto de normales en consolas sin FPU.
-• Soporte híbrido (bone_id): Cada vértice incluye bone_id sin costo extra (aprovechando el byte de alineación que quedaba libre tras light). Esto te permite anclar armas o partes rígidas en el futuro sin cambiar el formato binario.
+• Strict 4-byte alignment: On PC (x86/x64) reading an unaligned uint32_t works, but on PS1 (MIPS R3000A) or Saturn (SH-2) it triggers a hardware exception (Address Error). Every struct is an exact multiple of 4 bytes.
+• Per-triangle UVs in 1/16 (int16_t): Storing UVs in mw_mdl_tri instead of mw_mdl_vert avoids having to duplicate animated vertices when there are texture seams, saving 8 bytes per vertex per frame in RAM. The 12.4 format supports textures up to 2048×2048 with 1/16 sub-texel precision.
+• Baked lighting (light 0..15): Maps directly to mw_shade_lut[16][256] in your rasterizer, avoiding normal dot-product calculations on consoles without an FPU.
+• Hybrid support (bone_id): Each vertex includes bone_id at no extra cost (using the alignment byte left free after light). This lets you attach weapons or rigid parts in the future without changing the binary format.
 
-3. Instancia en runtime (cero copias)
+3. Runtime instance (zero copies)
 
-Para usar el modelo en el mundo sin duplicar geometría en memoria:
+To use the model in the world without duplicating geometry in memory:
 c
-/* Vista en memoria sobre el bloque cargado en mw_arena */
+/* In-memory view over the block loaded into mw_arena */
 typedef struct {
     const mw_mdl_header *hdr;
     const mw_mdl_tri    *tris;
@@ -136,7 +136,7 @@ typedef struct {
     const mw_mdl_vert   *verts;
 } mw_model_asset;
 
-/* Carga instantanea (O(1)) tras leer el archivo completo en el arena */
+/* Instant load (O(1)) after reading the entire file into the arena */
 int mw_model_bind(mw_model_asset *out, const void *file_buf, uint32_t file_size) {
     if (!file_buf || file_size < sizeof(mw_mdl_header)) return 0;
 
@@ -150,12 +150,12 @@ int mw_model_bind(mw_model_asset *out, const void *file_buf, uint32_t file_size)
     out->verts  = (const mw_mdl_vert  *)(base + h->off_verts);
     return 1;
 }
-Usa el código con precaución.
+Use code with caution.
 
-Presupuesto de memoria (Ejemplo: personaje estilo PS1)
+Memory budget (Example: PS1-style character)
 
-• 300 vértices, 450 triángulos, 20 keyframes de animación:
-	• Cabecera + Frames: 48 + (20 × 16) = 368 bytes
-	• Triángulos: 450 × 16 = 7.200 bytes
-	• Vértices animados: 300 × 20 × 8 = 48.000 bytes
-	• Total en RAM: ~54 KB (cabe holgadamente en los 2 MB de PS1).
+• 300 vertices, 450 triangles, 20 animation keyframes:
+	• Header + Frames: 48 + (20 × 16) = 368 bytes
+	• Triangles: 450 × 16 = 7,200 bytes
+	• Animated vertices: 300 × 20 × 8 = 48,000 bytes
+	• Total in RAM: ~54 KB (fits comfortably inside the PS1's 2 MB).
