@@ -43,6 +43,7 @@ static int g_basis_valid;
 static fx g_side_nz, g_vert_nz;
 static mw_region g_region;
 static u8 g_fog_index = MW_FOG_INDEX;
+static u8 g_fog_override;
 static const mw_render_backend *g_backend = MW_NULL;
 static u32 g_backend_caps;
 static const char *g_backend_name = "SOFTWARE";
@@ -129,6 +130,16 @@ void mw_render_set_light(int level)
 int mw_render_light(void)
 {
     return g_light;
+}
+
+void mw_render_set_fog_color(u8 index)
+{
+    g_fog_override = index;
+}
+
+u8 mw_render_fog_color(void)
+{
+    return g_fog_override;
 }
 
 void mw_render_clear_lights(void)
@@ -500,7 +511,8 @@ void mw_render_begin(const mw_camera *cam)
     g_side_nz = fx_div((fx)(MW_SCREEN_W << 15), g_cam.focal);
     g_vert_nz = fx_div((fx)(MW_SCREEN_H << 15), g_cam.focal);
 
-    g_fog_index = g_cam.space ? MW_FOG_SPACE : MW_FOG_INDEX;
+    g_fog_index = g_fog_override ? g_fog_override
+                                 : (g_cam.space ? MW_FOG_SPACE : MW_FOG_INDEX);
 
 #if MW_USE_ZBUF
     memset(mw_zbuf, 0, sizeof(mw_zbuf));

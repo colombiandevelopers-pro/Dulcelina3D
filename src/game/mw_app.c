@@ -23,6 +23,7 @@
 #include "mw_planet.h"
 #include "mw_planet_player.h"
 #include "mw_system.h"
+#include "mw_archi.h"
 #include "mw_model.h"
 #include "mw_arena.h"
 #include "mw_living.h"
@@ -146,6 +147,12 @@ typedef struct {
     int stream_msg;
     int stream_msg_kind;
 
+    /* Planeta cubo-esfera de 6 islas (escena 6). */
+#if MW_ENABLE_SCENE_ARCHI
+    mw_archi archi;
+#endif
+    int archi_ready;
+
     /* Vertical slice RPG (escena 5). */
     mw_rpg rpg;
     int rpg_inventory;
@@ -208,7 +215,9 @@ static mw_dungeon *dun(void)
 #define MW_LANDING_TIME   FX(0.9)
 #define MW_LANDING_RANGE  FX(8)
 
-#if MW_ENABLE_SCENE_STREAM
+#if MW_ENABLE_SCENE_ARCHI
+#  define MW_SCENE_COUNT 7
+#elif MW_ENABLE_SCENE_STREAM
 #  define MW_SCENE_COUNT 6
 #elif MW_ENABLE_SCENE_LIVING
 #  define MW_SCENE_COUNT 5
@@ -2072,11 +2081,14 @@ static void update_look(const mw_input *in, fx dt)
     int t = fx_to_int(turn);
     int l = fx_to_int(look);
 
-    /* En el planeta, izquierda/derecha giran la direccion de avance. */
-    if (app.scene != 2) {
+    /* En el planeta (escena 2) y en el cubo-esfera a pie (escena 6) la
+     * camara 3D gestiona ella misma el giro; aqui solo se inclina. */
+    if (app.scene != 2 && !(app.scene == 6 && !app.freecam)) {
         if (action_held(in, MW_ACT_TURN_L)) app.cam.yaw -= t;
         if (action_held(in, MW_ACT_TURN_R)) app.cam.yaw += t;
     }
+    if (app.scene == 6 && !app.freecam)
+        return;
     if (action_held(in, MW_ACT_LOOK_UP)) app.cam.pitch += l;
     if (action_held(in, MW_ACT_LOOK_DOWN)) app.cam.pitch -= l;
 
@@ -2121,6 +2133,16 @@ static void update_fly(const mw_input *in, fx dt, int clamp_room)
         if (app.fly_y > FX(4.5))  app.fly_y = FX(4.5);
     }
 }
+
+#if MW_ENABLE_SCENE_ARCHI
+static void ensure_archi(void)
+{
+    if (app.archi_ready)
+        return;
+    mw_archi_init(&app.archi, g_seed_override ? g_seed_override : 0x1B0A7E52u);
+    app.archi_ready = 1;
+}
+#endif
 
 static void planet_actors_init(const mw_planet *p);
 
@@ -2858,6 +2880,15 @@ void mw_app_frame(const mw_input *in, fx dt, u32 tick)
             app.fly_y = app.splayer.y + MW_EYE_HEIGHT;
             app.fly_z = app.splayer.z;
 #endif
+        } else if (app.scene == 6) {
+#if MW_ENABLE_SCENE_ARCHI
+            ensure_archi();
+            app.freecam = 0;
+            app.cam.pitch = 0;
+            app.fly_x = app.cam.x;
+            app.fly_y = app.cam.y;
+            app.fly_z = app.cam.z;
+#endif
         } else {
             app.freecam = 0;
             app.fly_x = app.player.x;
@@ -3048,6 +3079,25 @@ void mw_app_frame(const mw_input *in, fx dt, u32 tick)
 
         stream_footsteps(in, dt);
 #endif /* MW_ENABLE_SCENE_STREAM */
+    } else if (app.scene == 6) {
+#if MW_ENABLE_SCENE_ARCHI
+        ensure_archi();
+        if (app.freecam) {
+            app.cam.custom = 0;
+            app.cam.space = 1;
+            update_fly(in, dt, 0);
+            app.cam.x = app.fly_x;
+            app.cam.y = app.fly_y;
+            app.cam.z = app.fly_z;
+        } else {
+            app.cam.space = 0;
+            mw_archi_player_update(&app.archi, in, dt, &app.cam);
+            app.fly_x = app.cam.x;
+            app.fly_y = app.cam.y;
+            app.fly_z = app.cam.z;
+        }
+        mw_archi_update(&app.archi, &app.cam, dt);
+#endif
     } else if (app.scene == 0 && !app.freecam) {
         app.cam.custom = 0;
         app.cam.space = 0;
@@ -3162,6 +3212,14 @@ void mw_app_render(void)
     mw_render_set_light(g_light_override >= 0 ? g_light_override
                                              : daylight_level(app.tick));
     mw_render_set_env(app.scene, mw_app_underwater(), app.tick);
+    {
+        u8 fogc = 0;
+#if MW_ENABLE_SCENE_ARCHI
+        if (app.scene == 6 && app.archi_ready)
+            fogc = mw_archi_fog_color(&app.archi, &app.cam);
+#endif
+        mw_render_set_fog_color(fogc);
+    }
     mw_render_set_defer(1);
     mw_render_begin(&app.cam);
 
@@ -3236,6 +3294,10 @@ void mw_app_render(void)
             stream_dungeon_entrance_render(&app.cam);
         }
 #endif /* MW_ENABLE_SCENE_STREAM */
+    } else if (app.scene == 6) {
+#if MW_ENABLE_SCENE_ARCHI
+        mw_archi_render(&app.archi, &app.cam, app.tick);
+#endif
     } else {
         mw_system_render(&app.system, &app.cam);
         if (app.planet_ready)
@@ -3244,7 +3306,7 @@ void mw_app_render(void)
 
     mw_render_set_region(MW_NULL);
 
-    if (app.scene != 2 && !app.inside && !app.inside_dungeon)
+    if (app.scene != 2 && app.scene != 6 && !app.inside && !app.inside_dungeon)
         mw_weather_render(&app.weather, &app.cam);
 
     /* Agua diferida del rasterizador software (mismo orden que OpenGL). */
@@ -3524,6 +3586,34 @@ void mw_app_render(void)
                     stream_map_draw();
             }
 #endif /* MW_ENABLE_SCENE_STREAM */
+        } else if (app.scene == 6) {
+#if MW_ENABLE_SCENE_ARCHI
+            const mw_archi *ar = &app.archi;
+            int alt = (int)fx_round(mw_archi_altitude(ar));
+            int vcell = (int)fx_round(fx_div(mw_archi_view_limit(ar),
+                                             ar->cell_arc));
+
+            snprintf(buf, sizeof(buf), "CUBO-ESFERA %d/6 %s  %s",
+                     mw_archi_face(ar) + 1,
+                     mw_archi_face_name(mw_archi_face(ar)),
+                     app.freecam ? "CAMARA LIBRE" : mw_archi_mode_name(ar));
+            hud_line(20, buf);
+            snprintf(buf, sizeof(buf),
+                     "POOL %d/%d  CARGAS %u  CRUCES %u  TRI %d",
+                     mw_archi_slots_ready(ar), (int)MW_ARCHI_SLOTS,
+                     (unsigned)mw_archi_loads(ar),
+                     (unsigned)mw_archi_crossings(ar),
+                     (int)mw_stats.triangles);
+            hud_line(29, buf);
+            snprintf(buf, sizeof(buf), "ALT %d  BIOMA %s  LOD %uH/%uL",
+                     alt, mw_archi_biome_name(mw_archi_biome(ar)),
+                     (unsigned)ar->last_lod0, (unsigned)ar->last_lod1);
+            hud_line(38, buf);
+            snprintf(buf, sizeof(buf), "RIOS %u CEL  VISTA %d CEL  NIEBLA %d",
+                     (unsigned)mw_archi_river_cells(ar), vcell,
+                     (int)fx_round(ar->view_limit));
+            hud_line(47, buf);
+#endif
         } else {
             snprintf(buf, sizeof(buf),
                      "POS X%d Y%d Z%d  TRI %d  PORT %d",
@@ -3547,6 +3637,8 @@ void mw_app_render(void)
             const char *hint;
             if (app.scene == 2)
                 hint = "ESC SALIR  TAB ESCENA";
+            else if (app.scene == 6)
+                hint = "ESC SALIR  F1 CAMARA  SHIFT CORRER/VELA";
             else if (app.scene == 5)
                 hint = app.inside
                     ? "ESC MENU  H HABLAR/SALIR  F5/F9 GUARDAR"
@@ -3662,16 +3754,36 @@ void mw_app_set_scene(int scene)
         app.fly_y = app.splayer.y + MW_EYE_HEIGHT;
         app.fly_z = app.splayer.z;
 #endif
+    } else if (app.scene == 6) {
+#if MW_ENABLE_SCENE_ARCHI
+        static const mw_input none_in;
+        ensure_archi();
+        app.freecam = 0;
+        app.cam.pitch = 0;
+        mw_archi_player_update(&app.archi, &none_in, FX_ONE / 60, &app.cam);
+        app.fly_x = app.cam.x;
+        app.fly_y = app.cam.y;
+        app.fly_z = app.cam.z;
+#endif
     }
 
+    if (app.scene == 6) {
+#if MW_ENABLE_SCENE_ARCHI
+        /* La camara ya la fija el modulo cubo-esfera. */
+#else
+        app.cam.x = app.fly_x;
+        app.cam.y = app.fly_y;
+        app.cam.z = app.fly_z;
+#endif
+    }
 #if MW_ENABLE_SCENE_STREAM
-    if (app.scene == 5 && !app.freecam) {
+    else if (app.scene == 5 && !app.freecam) {
         app.cam.x = app.splayer.x;
         app.cam.y = app.splayer.y + MW_EYE_HEIGHT;
         app.cam.z = app.splayer.z;
-    } else
+    }
 #endif
-    if (app.scene != 2) {
+    else if (app.scene != 2) {
         app.cam.x = app.fly_x;
         app.cam.y = app.fly_y;
         app.cam.z = app.fly_z;
@@ -3720,6 +3832,13 @@ void mw_app_set_freecam(int on)
         app.fly_y = app.cam.y;
         app.fly_z = app.cam.z;
     }
+#if MW_ENABLE_SCENE_ARCHI
+    if (app.scene == 6 && on) {
+        ensure_archi();
+        app.cam.custom = 0;
+        app.cam.space = 1;
+    }
+#endif
 }
 
 const mw_camera *mw_app_camera(void)
@@ -3735,6 +3854,7 @@ const char *mw_app_scene_name(void)
     case 3:  return "MODELOS 3D (MDL3)";
     case 4:  return "MUNDO VIVO";
     case 5:  return "MUNDO STREAMING";
+    case 6:  return "PLANETA CUBO-ESFERA";
     default: return "ISLA PROCEDURAL";
     }
 }
@@ -4154,6 +4274,34 @@ void mw_app_pause(int on)
         return;
     app.paused = on ? 1 : 0;
 }
+
+#if MW_ENABLE_SCENE_ARCHI
+mw_archi *mw_app_archi(void)
+{
+    ensure_archi();
+    return &app.archi;
+}
+
+void mw_app_archi_place(int face, fx u, fx v, s32 yaw, s32 pitch)
+{
+    static const mw_input no_in;
+    if (app.scene != 6)
+        return;
+    ensure_archi();
+    app.freecam = 0;
+    mw_archi_place(&app.archi, face, u, v, yaw, pitch);
+    mw_archi_player_update(&app.archi, &no_in, FX_ONE / 60, &app.cam);
+    app.fly_x = app.cam.x;
+    app.fly_y = app.cam.y;
+    app.fly_z = app.cam.z;
+}
+#else
+mw_archi *mw_app_archi(void) { return MW_NULL; }
+void mw_app_archi_place(int face, fx u, fx v, s32 yaw, s32 pitch)
+{
+    (void)face; (void)u; (void)v; (void)yaw; (void)pitch;
+}
+#endif
 #else
 void mw_app_stream_map(int on) { (void)on; }
 void mw_app_stream_mark_here(void) {}
@@ -4181,6 +4329,11 @@ int  mw_app_dungeon_set_floor(int floor) { (void)floor; return 0; }
 mw_quest *mw_app_quest(void) { return &app.quest; }
 void mw_app_quest_log(int on) { (void)on; }
 void mw_app_pause(int on) { (void)on; }
+mw_archi *mw_app_archi(void) { return MW_NULL; }
+void mw_app_archi_place(int face, fx u, fx v, s32 yaw, s32 pitch)
+{
+    (void)face; (void)u; (void)v; (void)yaw; (void)pitch;
+}
 #endif /* MW_ENABLE_SCENE_STREAM */
 
 

@@ -1,9 +1,9 @@
-# MOTOR3D — cross-platform retro 3D engine core (C99)
+# Dulcelina 3d engine (C99)
 
 > **Project:** Dulcelina 3d engine (c) copyright 2026 Colombian Developers  
 > **License:** GNU General Public License, version 2 (GPL-2.0) — see [`LICENSE`](LICENSE)
 
-Initial architecture for an **evolved Yeti3D-style** 3D engine, designed for
+Initial architecture for an retro 3D engine, designed for
 modern desktop and 32/64-bit consoles (PS1 as the hardware floor). It is based
 on the design notes in `documentos/motor3d diseño inicial.txt`: fixed-point
 math, static memory, software rasterizer, ramped cell-based world,
@@ -73,6 +73,19 @@ with 1.1 and software fallbacks):
     and camera (`--seed`, `--light`, `--weather`, `--yaw`, `--pitch`, `--floor`,
     `--inside-kind`). See [`docs/PLAN_RONDA_9.md`](docs/PLAN_RONDA_9.md).
 
+13. **Cube-sphere planet of 6 islands (v2.1)** — scene 6: the 6 faces of a
+    cube-sphere are 6 island-continents with climates driven by 3D latitude
+    (temperate, desert, jungle, forest, glacial tundra, and icy fjords). The
+    whole logical planet fits in **48 KB** (6×64×64 cells of 2 bytes) with a
+    24-entry adjacency LUT, equiangular projection (260 B LUT), 3D noise in a
+    4 KB table, global rivers carved by greedy descent, a static pool of 16
+    chunks with `s16` meshes, amortized streaming (1 chunk/frame), seam-free
+    LOD, animated water and foam, hash-placed vegetation, a recycled fauna
+    pool (fish, birds, critters), a continuous 3D camera with no snaps when
+    crossing edges, and an orbital view of the whole globe. Walk, swim, or
+    sail with either the **software rasterizer** or **OpenGL 3.3**. See
+    [`docs/CUBO_ESFERA.md`](docs/CUBO_ESFERA.md).
+
 Backend selection is automatic: OpenGL 3.3 (shaders + instancing) →
 OpenGL 1.1 → software rasterizer. `--renderer` lets you force one.
 
@@ -112,6 +125,14 @@ OpenGL 1.1 → software rasterizer. `--renderer` lets you force one.
 ![Town villager with daily routine](docs/img/42_town_npc_gl.png)
 ![Dialogue with the plaza elder](docs/img/43_town_npc_dialog_gl.png)
 ![Pause menu with mouse](docs/img/44_pause_menu_gl.png)
+![Cube-sphere planet with the software rasterizer](docs/img/45_cubo_esfera_sw.png)
+![Cube-sphere planet with OpenGL 3.3](docs/img/46_cubo_esfera_gl.png)
+![Orbital view of the cube-sphere planet (software)](docs/img/47_cubo_orbita_sw.png)
+![Orbital view of the cube-sphere planet (OpenGL)](docs/img/48_cubo_orbita_gl.png)
+![Sailing in front of an island (OpenGL)](docs/img/49_cubo_costa_gl.png)
+![Right face: desert and savanna (OpenGL)](docs/img/50_cubo_desierto_gl.png)
+![Back face: tropical jungle (OpenGL)](docs/img/51_cubo_selva_gl.png)
+![Top face: snow and tundra (OpenGL)](docs/img/52_cubo_nieve_gl.png)
 
 ## Validation
 
@@ -122,6 +143,7 @@ OpenGL 1.1 → software rasterizer. `--renderer` lets you force one.
 | Model gallery | Windows x64 / OpenGL / software | ✅ demo + trooper (MD2) + ambulance (MD3, 5 textures) |
 | Living world | Windows x64 / OpenGL / software | ✅ houses, cars, people, boats, airplane, volcano, and particles |
 | Streaming world | Windows x64 / headless | ✅ s64, rebase, 10,000 u, entities, v3 save with CRC |
+| Cube-sphere planet (6 islands) | Windows x64 / headless | ✅ 48 KB map, 16-chunk pool, full lap, SW + OpenGL, parity 2.92 / 0.00 % |
 | RPG vertical slice | Windows x64 / headless | ✅ chained quest, loot, dialogue, combat, and persistence |
 | Mouse UI | Windows x64 | ✅ buttons in dialogue/inventory/journal and map close |
 | Procedural audio | Windows x64 / MS-DOS | ✅ SFX and music with waveOut; PC speaker beeps on DOS; mute with `N` |
@@ -158,6 +180,9 @@ powershell -File scripts/build_windows.ps1
 
 .\build\motor3d.exe                 # demo with 960x600 window and OpenGL
 .\build\motor3d_planeta.exe         # dedicated mini-planet system executable
+.\build\motor3d_archi.exe           # cube-sphere planet of 6 islands (scene 6)
+.\build\motor3d_archi.exe --renderer sw   # same scene with the software rasterizer
+.\build\motor3d_archi.exe --renderer gl   # same scene with OpenGL 3.3 (hardware)
 .\build\motor3d_modelos.exe         # textured model gallery (OpenGL)
 .\build\motor3d.exe --scene 4       # living world: town, traffic, sea, and volcano
 .\build\motor3d.exe --scene 5       # large world with streaming and saving
@@ -189,6 +214,11 @@ powershell -File scripts/build_windows.ps1
 .\build\mw3d_headless.exe --cachetest
 .\build\mw3d_headless.exe --systemtest
 .\build\mw3d_headless.exe --flighttest
+.\build\mw3d_headless.exe --architest
+.\build\mw3d_headless.exe --archiflow
+.\build\mw3d_headless.exe --archimap
+.\build\mw3d_headless.exe --scene 6 --frames 24 --render-each --out build\cubo_sw.ppm
+.\build\mw3d_headless.exe --scene 6 --cam 0,25,96,2048,-140 --frames 8 --out build\cubo_orbita.ppm
 .\build\mw3d_headless.exe --scene 1 --out build\shot_portal.ppm --cam -8,2,-4,721,0
 .\build\mw3d_headless.exe --scene 2 --out build\planeta.ppm
 .\build\mw3d_headless.exe --scene 3 --out build\modelo.ppm
@@ -222,7 +252,10 @@ the day/night cycle, `--torch N` adjusts the player's torch, and
 `--weather clear|rain|snow` chooses the weather. For editor projects:
 `--seed N` sets the seed (world/town/dungeon/planets), `--yaw N` and `--pitch N`
 set the initial camera orientation, and `--inside-kind 0|1` chooses house or
-inn with `--inside`.
+inn with `--inside`. For capture and parity tooling, `--cam x,y,z,yaw,pitch`
+teleports the free camera (e.g. `--cam 0,25,96,2048,-140` for the orbital
+view) and, in scene 6, `--archi face,u,v,yaw[,pitch]` places the player on a
+grid cell of a face.
 
 The **map editor** is what `build/motor3d_editor.exe` opens by default. A map
 (`maps/*.mwmap`, text format `MWMAP 1`) consists of rooms (sectors), portals
@@ -283,6 +316,12 @@ interior, and a two-floor dungeon with a boss, automap, fast travel, quest,
 journal, combat, and inventory; it requires no external assets except the house
 model. HUD coordinates are 64-bit global coordinates, and the origin is rebased
 at every chunk boundary.
+Scene 6 is the cube-sphere planet: six island-continents generated in fixed
+point from one 48 KB logical map, streamed into a static 16-chunk mesh pool,
+walkable on foot, swimmable and sail-able, with a continuous 3D camera, LOD
+stitching, animated water/foam, deterministic props and fauna, and an orbital
+view when the free camera climbs above 24 u. It runs unchanged on the software
+rasterizer and on the OpenGL 3.3 backend (see `docs/CUBO_ESFERA.md`).
 
 ### 3D Formats and Textures (PC Converter)
 
@@ -464,7 +503,7 @@ the DOS backend on hardware/emulator.
 | `M` | open/close automap (streaming world) |
 | `T` | fast travel to the nearest beacon (streaming world) |
 | `F5` / `F9` | save / load game (streaming world) |
-| `Tab` | cycle scenes (island → portals → planets → models → living world → streaming) |
+| `Tab` | cycle scenes (island → portals → planets → models → living world → streaming → cube-sphere planet) |
 | `F1` | free flight (flat scenes) |
 | `Esc` | quit (in scene 5, toggles the pause menu) |
 
@@ -513,6 +552,19 @@ active floor. Saving indoors stores the exterior position. Dialogues, the
 inventory, and the journal accept mouse clicks on their buttons (with hover
 highlighting), and clicking closes the automap; `N` mutes SFX and music.
 
+In the **cube-sphere planet** (scene 6, `Tab` or `motor3d_archi.exe`), `WASD`
+walks on land, wades rivers, and swims/sails the ocean (`Shift` runs on land
+and sails faster on water; `Space` jumps on land); the arrow keys turn and
+look with a continuous 3D camera that never snaps when crossing a cube edge.
+`F1` toggles the free camera: near the surface it streams chunks around the
+camera, and above 24 u over the sea it draws the whole globe from the logical
+map. The HUD shows the current face, movement mode, chunk pool, builds, edge
+crossings, altitude, biome, HD/LOD chunk counts, river cells, view radius,
+and fog distance. `--renderer sw` and `--renderer gl` run the same example on
+the software rasterizer and on OpenGL 3.3; `--archi face,u,v,yaw[,pitch]`
+places the player and `--cam x,y,z,yaw,pitch` places the free camera (useful
+for reproducible screenshots).
+
 On MS-DOS, the keyboard is read via `bioskey()` (BIOS polling, includes
 typematic repeat). No custom IRQ handlers are installed: this is more robust in
 DOSBox and on real hardware.
@@ -547,7 +599,8 @@ motor3D/
 │   │   ├── mw_planet.*  # cube-sphere quadtree, 3D terrain, beacon
 │   │   ├── mw_system.*  # 3 planets + floating origin
 │   │   ├── mw_living.*  # town, traffic, sea, volcano, and routes
-│   │   └── mw_stream.*  # large world, LRU cache, persistence, and saving
+│   │   ├── mw_stream.*  # large world, LRU cache, persistence, and saving
+│   │   └── mw_archi.*   # cube-sphere planet: 48 KB map, chunk pool, fauna
 │   ├── game/
 │   │   ├── mw_app.*     # demos, camera, HUD
 │   │   ├── mw_particles.* # billboard smoke/lava

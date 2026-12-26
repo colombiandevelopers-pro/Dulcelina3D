@@ -44,6 +44,7 @@ CORE = \
   src/world/mw_system.c \
   src/world/mw_living.c \
   src/world/mw_stream.c \
+  src/world/mw_archi.c \
   src/game/mw_input.c \
   src/game/mw_entity.c \
   src/game/mw_physics.c \

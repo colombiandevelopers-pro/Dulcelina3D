@@ -21,6 +21,7 @@
 #include "mw_rpg.h"
 #include "mw_quest.h"
 #include "mw_portal.h"
+#include "mw_archi.h"
 
 int  mw_app_init(void);
 void mw_app_frame(const mw_input *in, fx dt, u32 tick);
@@ -93,6 +94,10 @@ int mw_app_dungeon_set_floor(int floor);
 /* Mision y diario (capturas/pruebas). */
 mw_quest *mw_app_quest(void);
 void mw_app_quest_log(int on);
+
+/* Escena 6: planeta cubo-esfera de 6 islas (capturas y pruebas). */
+mw_archi *mw_app_archi(void);
+void mw_app_archi_place(int face, fx u, fx v, s32 yaw, s32 pitch);
 
 /* Menu de pausa (capturas/pruebas). */
 void mw_app_pause(int on);

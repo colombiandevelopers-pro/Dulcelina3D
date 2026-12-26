@@ -98,6 +98,11 @@ int  mw_render_hardware(void);
 void mw_render_set_light(int level);
 int  mw_render_light(void);
 
+/* Color de niebla (indice de paleta). 0 = automatico (cielo/espacio).
+ * Lo usan por igual el rasterizador software y el backend OpenGL. */
+void mw_render_set_fog_color(u8 index);
+u8   mw_render_fog_color(void);
+
 /* Contexto de escena para desacoplar backends de hardware de mw_app. */
 void mw_render_set_env(int scene, int underwater, u32 tick);
 int  mw_render_env_scene(void);

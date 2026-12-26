@@ -83,11 +83,14 @@ enum {
     MW_TEX_STAIRS,
     MW_TEX_RAIN,
     MW_TEX_SNOWFLAKE,
+    MW_TEX_FISH,        /* fauna del planeta cubo-esfera */
+    MW_TEX_BIRD,
+    MW_TEX_CRITTER,
     MW_TEX_COUNT_ALL
 };
 
 /* Ranuras totales: procedurales + modelos externos + margen para assets. */
-#define MW_MAX_TEXTURES 32
+#define MW_MAX_TEXTURES 36
 
 extern mw_texture mw_textures[MW_MAX_TEXTURES];
 

@@ -701,6 +701,121 @@ static void gen_stairs(u8 *p, int w, int h)
         p[y * w + w - 6] = MW_PAL_GRAY(10);
     }
 }
+/* Pez: cuerpo ovalado, cola naranja y ojo. Fondo transparente. */
+static void gen_fish(u8 *p, int w, int h)
+{
+    int x, y;
+
+    memset(p, 0, (size_t)w * h);
+    for (y = 20; y < 44; ++y) {
+        for (x = 10; x < 54; ++x) {
+            int dx = x - 28, dy = y - 32;
+            int d2 = (dx * dx * 4) / 9 + dy * dy * 3 / 2;
+            if (d2 <= 90) {
+                int s = 8 + ((dy < -3) ? 4 : 0) + ((x + y) & 1);
+                p[y * w + x] = MW_PAL_RAMP(MW_HUE_CYAN, s);
+                if (dy > 3)
+                    p[y * w + x] = MW_PAL_RAMP(MW_HUE_PALE, 13);
+            }
+        }
+    }
+    /* Cola. */
+    for (y = 14; y < 50; ++y) {
+        int span = (y < 32) ? (y - 14) : (50 - y);
+        int x0 = 48, x1 = 48 + span * 2 / 3;
+        if (x1 > w - 1) x1 = w - 1;
+        for (x = x0; x <= x1; ++x) {
+            if (((x + y) & 3) != 0)
+                p[y * w + x] = MW_PAL_RAMP(MW_HUE_ORANGE, 10 + (x & 1));
+        }
+    }
+    /* Aleta dorsal y ojo. */
+    for (y = 12; y < 22; ++y)
+        for (x = 22; x < 34 - (22 - y) / 2; ++x)
+            if ((x + y) & 1)
+                p[y * w + x] = MW_PAL_RAMP(MW_HUE_BLUE, 8);
+    p[28 * w + 17] = MW_PAL_BLACK;
+    p[27 * w + 16] = MW_PAL_GRAY(14);
+}
+
+/* Ave: alas en V vistas de frente. Fondo transparente. */
+static void gen_bird(u8 *p, int w, int h)
+{
+    int x, y;
+
+    memset(p, 0, (size_t)w * h);
+    for (x = 2; x < 62; ++x) {
+        int dx = (x < 32) ? (32 - x) : (x - 32);
+        int span = dx * 9 / 15;                  /* alas 3:1 */
+        int cy = 36 - span;
+        int th = 3 - (dx / 9);
+        if (th < 1) th = 1;
+        for (y = cy - th; y <= cy + th; ++y) {
+            if (y >= 0 && y < h) {
+                u8 c = MW_PAL_GRAY((dx > 22) ? 13 : 11);
+                if (dx < 5) c = MW_PAL_GRAY(5);
+                if (dx > 24 && ((x + y) & 1)) c = MW_PAL_GRAY(6);
+                p[y * w + x] = c;
+            }
+        }
+    }
+    /* Cabeza y pico. */
+    for (y = 30; y <= 36; ++y)
+        for (x = 29; x <= 35; ++x)
+            if (((x - 32) * (x - 32) + (y - 33) * (y - 33)) <= 10)
+                p[y * w + x] = MW_PAL_GRAY(14);
+    p[33 * w + 36] = MW_PAL_RAMP(MW_HUE_ORANGE, 12);
+}
+
+/* Critter: cuadrupedo rechoncho (llama/capibara). Fondo transparente. */
+static void gen_critter(u8 *p, int w, int h)
+{
+    int x, y;
+
+    memset(p, 0, (size_t)w * h);
+    /* Cuerpo. */
+    for (y = 26; y <= 46; ++y) {
+        for (x = 12; x <= 46; ++x) {
+            int dx = x - 29, dy = y - 37;
+            int d2 = (dx * dx) / 5 + (dy * dy) / 2;
+            if (d2 <= 30) {
+                int s = 7 + ((dy < 0) ? 1 : 0) + ((tex_hash(x, y, 0x11A11A) >> 12) & 1);
+                p[y * w + x] = MW_PAL_RAMP(MW_HUE_BROWN, s);
+            }
+        }
+    }
+    /* Cuello y cabeza. */
+    for (y = 12; y <= 34; ++y)
+        for (x = 38; x <= 46; ++x)
+            if (x >= 39 + (34 - y) / 6 - 1)
+                p[y * w + x] = MW_PAL_RAMP(MW_HUE_BROWN, 8 + (x & 1));
+    for (y = 8; y <= 18; ++y)
+        for (x = 38; x <= 52; ++x) {
+            int dx = x - 44, dy = y - 13;
+            if ((dx * dx) / 3 + dy * dy <= 14)
+                p[y * w + x] = MW_PAL_RAMP(MW_HUE_SAND, 9 + ((y < 12) ? 1 : 0));
+        }
+    /* Orejas. */
+    for (y = 3; y <= 9; ++y) {
+        p[y * w + 41] = MW_PAL_RAMP(MW_HUE_BROWN, 6);
+        p[y * w + 47] = MW_PAL_RAMP(MW_HUE_BROWN, 6);
+    }
+    /* Ojo y hocico. */
+    p[12 * w + 49] = MW_PAL_BLACK;
+    p[15 * w + 52] = MW_PAL_RAMP(MW_HUE_BROWN, 3);
+    /* Patas. */
+    for (x = 16; x < 46; x += 9) {
+        for (y = 44; y < 56; ++y) {
+            p[y * w + x] = MW_PAL_RAMP(MW_HUE_BROWN, 5);
+            p[y * w + x + 1] = MW_PAL_RAMP(MW_HUE_BROWN, 4);
+            p[y * w + x + 2] = MW_PAL_RAMP(MW_HUE_BROWN, 5);
+            p[y * w + x + 3] = MW_PAL_RAMP(MW_HUE_BROWN, 4);
+        }
+        p[56 * w + x + 1] = MW_PAL_RAMP(MW_HUE_GRAY, 2);
+        p[56 * w + x + 2] = MW_PAL_RAMP(MW_HUE_GRAY, 2);
+    }
+}
+
 #endif /* MW_ENABLE_EXTRA_TEX */
 
 /* ------------------------------------------------------------------------- */
@@ -844,6 +959,9 @@ void mw_textures_init(void)
     gen_stairs(g_extra_data[MW_TEX_STAIRS - MW_TEX_ROAD], 64, 64);
     gen_rain(g_extra_data[MW_TEX_RAIN - MW_TEX_ROAD], 64, 64);
     gen_snowflake(g_extra_data[MW_TEX_SNOWFLAKE - MW_TEX_ROAD], 64, 64);
+    gen_fish(g_extra_data[MW_TEX_FISH - MW_TEX_ROAD], 64, 64);
+    gen_bird(g_extra_data[MW_TEX_BIRD - MW_TEX_ROAD], 64, 64);
+    gen_critter(g_extra_data[MW_TEX_CRITTER - MW_TEX_ROAD], 64, 64);
     setup(MW_TEX_ROAD,  g_extra_data[MW_TEX_ROAD - MW_TEX_ROAD],  64, 64, 0);
     setup(MW_TEX_LANE,  g_extra_data[MW_TEX_LANE - MW_TEX_ROAD],  64, 64, 0);
     setup(MW_TEX_SMOKE, g_extra_data[MW_TEX_SMOKE - MW_TEX_ROAD], 64, 64, 1);
@@ -858,6 +976,9 @@ void mw_textures_init(void)
     setup(MW_TEX_STAIRS,g_extra_data[MW_TEX_STAIRS - MW_TEX_ROAD],64, 64, 0);
     setup(MW_TEX_RAIN,  g_extra_data[MW_TEX_RAIN - MW_TEX_ROAD],  64, 64, 1);
     setup(MW_TEX_SNOWFLAKE, g_extra_data[MW_TEX_SNOWFLAKE - MW_TEX_ROAD], 64, 64, 1);
+    setup(MW_TEX_FISH, g_extra_data[MW_TEX_FISH - MW_TEX_ROAD], 64, 64, 1);
+    setup(MW_TEX_BIRD, g_extra_data[MW_TEX_BIRD - MW_TEX_ROAD], 64, 64, 1);
+    setup(MW_TEX_CRITTER, g_extra_data[MW_TEX_CRITTER - MW_TEX_ROAD], 64, 64, 1);
 #endif
 
 #if !MW_PLATFORM_LOW_MEM

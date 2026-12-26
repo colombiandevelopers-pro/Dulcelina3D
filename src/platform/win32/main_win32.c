@@ -46,6 +46,8 @@
 #  define MW_WINDOW_TITLE "MOTOR3D - Mini Planetas"
 #elif MW_DEFAULT_SCENE == 3
 #  define MW_WINDOW_TITLE "MOTOR3D - Galeria de Modelos 3D"
+#elif MW_DEFAULT_SCENE == 6
+#  define MW_WINDOW_TITLE "MOTOR3D - Planeta Cubo-Esfera (6 Islas)"
 #else
 #  define MW_WINDOW_TITLE "MOTOR3D - Mundo Abierto"
 #endif
@@ -438,6 +440,24 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
                     mw_app_dungeon_focus(4);
             }
         }
+    }
+    /* Camara/posicion inicial (capturas y pruebas de paridad SW/GL). */
+    {
+        const char *cmp = arg_value(cmdline, "cam");
+        double dx, dy, dz;
+        int yy, pp;
+        if (cmp && sscanf(cmp, "%lf,%lf,%lf,%d,%d", &dx, &dy, &dz, &yy, &pp) == 5)
+            mw_app_teleport((fx)(dx * 65536.0), (fx)(dy * 65536.0),
+                            (fx)(dz * 65536.0), yy, pp);
+    }
+    if (scene == 6) {
+        const char *ap = arg_value(cmdline, "archi");
+        double au = 32.0, av = 32.0;
+        int af = 0, ay = 1024, apitch = -40;
+        if (ap && sscanf(ap, "%d,%lf,%lf,%d,%d", &af, &au, &av, &ay,
+                         &apitch) >= 4)
+            mw_app_archi_place(af, (fx)(au * 65536.0), (fx)(av * 65536.0),
+                               ay, apitch);
     }
     /* Orientacion inicial de camara para proyectos del editor. */
     if (scene != 2) {

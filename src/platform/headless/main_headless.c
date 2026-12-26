@@ -30,6 +30,7 @@
 #include "mw_rpg.h"
 #include "mw_town.h"
 #include "mw_dungeon.h"
+#include "mw_archi.h"
 #include "mw_audio.h"
 #include "mw_pack.h"
 #include "mw_profile.h"
@@ -2033,6 +2034,166 @@ static int streamflow(void)
     return ok ? 0 : 1;
 }
 
+/* Flujo completo de la escena 6: render por software, streaming, vuelta
+ * al planeta, vista orbital y freecam cerca de la superficie. */
+static int archiflow(void)
+{
+    mw_input in;
+    mw_archi *ar;
+    int i, ok = 1, seen = 0, frames = 0, lapped = 0;
+    int min_tris = 1000000, max_tris = 0;
+    u32 loads0, evict0, cross0;
+
+    printf("[archiflow] escena 6: cubo-esfera, streaming y vuelta\n");
+    if (!mw_app_init()) {
+        printf("  [FALLO] mw_app_init\n");
+        return 1;
+    }
+    mw_app_set_scene(6);
+    mw_app_set_freecam(0);
+    ar = mw_app_archi();
+    if (!ar) {
+        printf("  [FALLO] escena 6 no disponible\n");
+        return 1;
+    }
+    memset(&in, 0, sizeof(in));
+
+    /* 1. Reposo: el pool debe llenarse y dibujar sin huecos. */
+    for (i = 0; i < 12; ++i) {
+        int tr;
+        mw_app_frame(&in, FX_ONE / 60, (u32)(i * 16));
+        mw_app_render();
+        tr = (int)mw_stats.triangles;
+        if (tr < min_tris) min_tris = tr;
+        if (tr > max_tris) max_tris = tr;
+    }
+    printf("  reposo: pool=%d/%d necesarios=%u max=%u lod=%uH/%uL tris=%d\n",
+           mw_archi_slots_ready(ar), (int)MW_ARCHI_SLOTS,
+           (unsigned)ar->last_needed, (unsigned)ar->needed_max,
+           (unsigned)ar->last_lod0, (unsigned)ar->last_lod1,
+           (int)mw_stats.triangles);
+    if (mw_archi_slots_ready(ar) < 6 || mw_stats.triangles == 0) {
+        printf("  [FALLO] el pool no se llena en reposo\n");
+        ok = 0;
+    }
+    if (ar->needed_max > MW_ARCHI_SLOTS) {
+        printf("  [FALLO] se necesitan mas chunks que slots del pool\n");
+        ok = 0;
+    }
+
+    /* 2. Vuelta al planeta corriendo por el ecuador, con render cada frame. */
+    mw_app_archi_place(0, FX(32), FX(32), 1024, 0);
+    in.held = ((u32)1 << MW_ACT_FORWARD) | ((u32)1 << MW_ACT_RUN);
+    for (i = 0; i < 6000; ++i) {
+        int tr;
+        in.pressed = ((i % 24) == 0) ? ((u32)1 << MW_ACT_JUMP) : 0u;
+        mw_app_frame(&in, FX_ONE / 60, (u32)(i * 16));
+        mw_app_render();
+        frames = i + 1;
+        tr = (int)mw_stats.triangles;
+        if (tr < min_tris) min_tris = tr;
+        if (tr > max_tris) max_tris = tr;
+        seen |= 1 << mw_archi_face(ar);
+        if (ar->crossings >= 4 && mw_archi_face(ar) == 0 &&
+            ar->u >= FX(31) && ar->u <= FX(33) &&
+            ar->v >= FX(29) && ar->v <= FX(35)) {
+            lapped = 1;
+            break;
+        }
+    }
+    cross0 = ar->crossings;
+    printf("  vuelta: frames=%d cruces=%u caras=0x%x recorrido=%.1f u "
+           "tris=[%d..%d]\n", frames, (unsigned)cross0, seen,
+           (double)ar->traveled / 65536.0, min_tris, max_tris);
+    if (!lapped || cross0 < 4 || (seen & 0x0F) != 0x0F) {
+        printf("  [FALLO] no se completa la vuelta al planeta\n");
+        ok = 0;
+    }
+    printf("  streaming: cargas=%u descargas=%u fuera=%u max_necesarios=%u "
+           "podado=%u/%u/%u\n",
+           (unsigned)ar->loads, (unsigned)ar->evictions,
+           (unsigned)ar->scratch_builds, (unsigned)ar->needed_max,
+           (unsigned)ar->culled_horizon, (unsigned)ar->culled_frustum,
+           (unsigned)ar->culled_fog);
+    if (ar->loads < 8) {
+        printf("  [FALLO] el streaming no construyo chunks\n");
+        ok = 0;
+    }
+    if (ar->scratch_builds > 60) {
+        printf("  [FALLO] demasiados chunks fuera de presupuesto (tirones)\n");
+        ok = 0;
+    }
+
+    /* 3. Freecam orbital: globo completo desde el mapa logico. */
+    in.held = 0;
+    in.pressed = 0;
+    mw_app_teleport(FX(0), FX(25), FX(100), 2048, -140);
+    for (i = 0; i < 4; ++i) {
+        mw_app_frame(&in, FX_ONE / 60, (u32)(100000 + i * 16));
+        mw_app_render();
+    }
+    printf("  orbital: orbit=%d tris=%d\n", ar->orbit, (int)mw_stats.triangles);
+    if (!ar->orbit || mw_stats.triangles < 500) {
+        printf("  [FALLO] la vista orbital no dibuja el globo\n");
+        ok = 0;
+    }
+
+    /* 4. Freecam cerca de la superficie: chunks reales con LOD. */
+    mw_app_teleport(FX(0), FX(9), FX(61), 2048, -120);
+    loads0 = ar->loads;
+    evict0 = ar->evictions;
+    for (i = 0; i < 16; ++i) {
+        mw_app_frame(&in, FX_ONE / 60, (u32)(110000 + i * 16));
+        mw_app_render();
+    }
+    printf("  freecam superficie: orbit=%d tris=%d cargas=%u descargas=%u\n",
+           ar->orbit, (int)mw_stats.triangles,
+           (unsigned)(ar->loads - loads0), (unsigned)(ar->evictions - evict0));
+    if (ar->orbit || mw_stats.triangles < 400) {
+        printf("  [FALLO] freecam de superficie no dibuja chunks\n");
+        ok = 0;
+    }
+
+    /* 5. Barrido de horizontes: el peor caso (cumbre mas alta, 8 rumbos)
+     *    no debe superar los slots del pool. */
+    {
+        int f, k, besth = -1, pf = 0, pi = 0, pj = 0;
+        u32 worst = 0;
+        for (f = 0; f < MW_ARCHI_FACES; ++f) {
+            int x, y;
+            u8 h, at;
+            for (y = 0; y < MW_ARCHI_N; ++y)
+                for (x = 0; x < MW_ARCHI_N; ++x)
+                    if (mw_archi_cell_info(ar, f, x, y, &h, &at) &&
+                        !(at & MW_ARCHI_RIVER_BIT) && h > besth) {
+                        besth = h; pf = f; pi = x; pj = y;
+                    }
+        }
+        for (k = 0; k < 8; ++k) {
+            mw_app_archi_place(pf, ((fx)pi << 16) + FX_HALF,
+                               ((fx)pj << 16) + FX_HALF, k * 512, -20);
+            for (i = 0; i < 3; ++i) {
+                mw_app_frame(&in, FX_ONE / 60, (u32)(120000 + i * 16));
+                mw_app_render();
+            }
+            if (ar->last_needed > worst)
+                worst = ar->last_needed;
+        }
+        printf("  cumbre: cara=%d h=%d  peor_necesarios=%u  max_historico=%u "
+               "slots=%d\n", pf + 1, besth, (unsigned)worst,
+               (unsigned)ar->needed_max, (int)MW_ARCHI_SLOTS);
+        if (worst > MW_ARCHI_SLOTS) {
+            printf("  [FALLO] desde la cumbre se necesitan mas chunks que "
+                   "slots\n");
+            ok = 0;
+        }
+    }
+
+    printf("[archiflow] %s\n", ok ? "OK (escena 6: streaming + vuelta + orbital)"
+                                   : "FALLO");
+    return ok ? 0 : 1;
+}
+
 static int parse_cam(const char *arg, fx *x, fx *y, fx *z, int *yaw, int *pitch)
 {
     double dx, dy, dz;
@@ -2045,6 +2206,178 @@ static int parse_cam(const char *arg, fx *x, fx *y, fx *z, int *yaw, int *pitch)
     *yaw = yy;
     *pitch = pp;
     return 1;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Planeta cubo-esfera (escena 6): topologia, generacion, streaming, vuelta  */
+/* ------------------------------------------------------------------------- */
+static int architest(void)
+{
+    static mw_archi a;
+    static mw_archi b;
+    static mw_archi c;
+    int f, i, j, k;
+    int land = 0, ocean = 0, river = 0, snow = 0, desert = 0, forest = 0;
+    int jungle = 0, rock = 0, hmax = 0, hmin = 255, beach = 0, tundra = 0;
+    int fails;
+    int cross0, lapped = 0, frames = 0, seen = 0;
+    u8 start_biome;
+    u32 t0;
+
+    printf("[architest] planeta cubo-esfera 6 islas (v2.1)\n");
+    g_fails = 0;
+
+    fails = mw_archi_check_topology();
+    CHECK(fails == 0, "LUT de 24 entradas coherente con la esfera 3D");
+
+    t0 = GetTickCount();
+    mw_archi_init(&a, 0x1B0A7E52u);
+    printf("  init: %lu ms  estado=%u B (%u KB)\n",
+           (unsigned long)(GetTickCount() - t0),
+           (unsigned)mw_archi_state_bytes(),
+           (unsigned)(mw_archi_state_bytes() / 1024u));
+
+    fails = mw_archi_check_seams(&a);
+    CHECK(fails == 0, "costuras de aristas/esquinas sin grietas");
+
+    for (f = 0; f < MW_ARCHI_FACES; ++f) {
+        for (j = 0; j < MW_ARCHI_N; ++j) {
+            for (i = 0; i < MW_ARCHI_N; ++i) {
+                u8 h = 0, at = 0;
+                if (!mw_archi_cell_info(&a, f, i, j, &h, &at))
+                    continue;
+                if (h > hmax) hmax = h;
+                if (h < hmin) hmin = h;
+                if (h <= MW_ARCHI_H_SEA) {
+                    ocean++;
+                } else {
+                    land++;
+                }
+                if (at & MW_ARCHI_RIVER_BIT) river++;
+                switch (MW_ARCHI_BIOME(at)) {
+                case MW_ARCHI_B_BEACH: beach++; break;
+                case MW_ARCHI_B_DESERT: desert++; break;
+                case MW_ARCHI_B_FOREST: forest++; break;
+                case MW_ARCHI_B_JUNGLE: jungle++; break;
+                case MW_ARCHI_B_ROCK: rock++; break;
+                case MW_ARCHI_B_TUNDRA: tundra++; break;
+                case MW_ARCHI_B_SNOW: snow++; break;
+                default: break;
+                }
+            }
+        }
+    }
+    printf("  mapa: tierra=%d mar=%d rios=%d  H=[%d..%d]\n",
+           land, ocean, river, hmin, hmax);
+    printf("  biomas: playa=%d desierto=%d selva=%d bosque=%d roca=%d "
+           "tundra=%d nieve=%d\n", beach, desert, jungle, forest, rock,
+           tundra, snow);
+    CHECK(land > 246 * 6 && land < 246 * 45, "tierra entre 10% y 45% del globo");
+    CHECK(ocean > 0, "hay oceanos");
+    CHECK(river > 40, "hay rios globales");
+    CHECK(hmax > 140, "hay montanas");
+    CHECK(desert > 0 && forest > 0 && snow > 0 && jungle > 0,
+          "variedad de biomas (desierto/bosque/selva/nieve)");
+    CHECK(mw_archi_state_bytes() <= 128u * 1024u,
+          "presupuesto estatico <= 128 KB");
+    CHECK(mw_archi_river_cells(&a) == (u32)river, "contador de rios coincide");
+
+    /* Determinismo: misma semilla -> mismo planeta; otra semilla -> distinto. */
+    mw_archi_init(&b, 0x1B0A7E52u);
+    CHECK(memcmp(a.hgt, b.hgt, sizeof(a.hgt)) == 0 &&
+          memcmp(a.att, b.att, sizeof(a.att)) == 0,
+          "generacion determinista con la misma semilla");
+    mw_archi_init(&c, 0x1B0A7E53u);
+    CHECK(memcmp(a.hgt, c.hgt, sizeof(a.hgt)) != 0,
+          "otra semilla genera otro planeta");
+
+    /* Vuelta completa al planeta caminando por el ecuador (6 caras). */
+    mw_archi_init(&c, 0x1B0A7E52u);
+    mw_archi_place(&c, 0, FX(32), FX(32), 1024, 0);
+    start_biome = MW_ARCHI_BIOME(
+        c.att[(c.face * MW_ARCHI_N + (u32)(c.v >> 16)) * MW_ARCHI_N +
+              (u32)(c.u >> 16)]);
+    (void)start_biome;
+    for (k = 0; k < 12000; ++k) {
+        mw_input in;
+        mw_camera cam;
+        memset(&in, 0, sizeof(in));
+        in.held = ((u32)1 << MW_ACT_FORWARD) | ((u32)1 << MW_ACT_RUN);
+        if ((k % 24) == 0)
+            in.pressed = (u32)1 << MW_ACT_JUMP;
+        mw_archi_player_update(&c, &in, FX_ONE / 60, &cam);
+        mw_archi_update(&c, &cam, FX_ONE / 60);
+        seen |= 1 << mw_archi_face(&c);
+        frames = k + 1;
+        if (c.crossings >= 4 && mw_archi_face(&c) == 0 &&
+            c.u >= FX(31) && c.u <= FX(33) &&
+            c.v >= FX(29) && c.v <= FX(35)) {
+            lapped = 1;
+            break;
+        }
+    }
+    cross0 = (int)c.crossings;
+    printf("  vuelta: frames=%d cruces=%d cara=%d uv=(%.2f,%.2f) "
+           "recorrido=%.1f u caras=0x%x\n",
+           frames, cross0, mw_archi_face(&c),
+           (double)c.u / 65536.0, (double)c.v / 65536.0,
+           (double)c.traveled / 65536.0, seen);
+    CHECK(cross0 >= 4, "cruza al menos 4 aristas (6 caras)");
+    CHECK((seen & 0x0F) == 0x0F, "visita las 4 caras ecuatoriales");
+    CHECK(lapped, "completa la vuelta y regresa al punto de partida");
+
+    /* Teleport a los polos: la gravedad y el cruce siguen siendo coherentes. */
+    mw_archi_place(&c, 4, FX(32), FX(32), 0, 0);
+    CHECK(mw_archi_altitude(&c) >= 0, "spawn en el polo norte es valido");
+    {
+        fx alt = mw_archi_altitude(&c);
+        u8 biome = mw_archi_biome(&c);
+        printf("  polo norte: alt=%.2f bioma=%s\n",
+               (double)alt / 65536.0, mw_archi_biome_name(biome));
+    }
+    mw_archi_place(&c, 5, FX(32), FX(32), 0, 0);
+    CHECK(mw_archi_altitude(&c) >= 0, "spawn en el polo sur es valido");
+
+    printf("[architest] %s (%d fallos)\n", g_fails ? "FALLO" : "OK", g_fails);
+    return g_fails ? 1 : 0;
+}
+
+/* Mapa ASCII del planeta (depuracion de biomas, rios y spawn). */
+static int archimap(void)
+{
+    static mw_archi a;
+    static const char k_ch[] = ".bdsgfghtn~";
+    int f, i, j;
+
+    mw_archi_init(&a, 0x1B0A7E52u);
+    for (f = 0; f < MW_ARCHI_FACES; ++f) {
+        printf("cara %d %s%s\n", f, mw_archi_face_name(f),
+               a.face == f ? "  <-- spawn" : "");
+        for (j = MW_ARCHI_N - 2; j >= 0; j -= 2) {
+            char row[MW_ARCHI_N / 2 + 1];
+            for (i = 0; i < MW_ARCHI_N; i += 2) {
+                u8 h = 0, at = 0;
+                char c;
+                mw_archi_cell_info(&a, f, i, j, &h, &at);
+                if (at & MW_ARCHI_RIVER_BIT)
+                    c = '~';
+                else if (h <= MW_ARCHI_H_SEA)
+                    c = '.';
+                else
+                    c = k_ch[MW_ARCHI_BIOME(at)];
+                if (a.face == f && (int)(a.u >> 17) == i / 2 &&
+                    (int)(a.v >> 17) == j / 2)
+                    c = '@';
+                row[i / 2] = c;
+            }
+            row[MW_ARCHI_N / 2] = 0;
+            printf("  %s\n", row);
+        }
+    }
+    printf("spawn: cara %d  u=%.2f v=%.2f  bioma=%s\n",
+           mw_archi_face(&a), (double)a.u / 65536.0,
+           (double)a.v / 65536.0, mw_archi_biome_name(mw_archi_biome(&a)));
+    return 0;
 }
 
 static int memreport(void)
@@ -2066,6 +2399,9 @@ static int memreport(void)
     printf("  save_mem max:     %8lu B (%.1f KB)  (bloque PS1 = 8 KB)\n",
            (unsigned long)MW_SAVE_COMPACT_MAX,
            (double)MW_SAVE_COMPACT_MAX / 1024.0);
+    printf("  mw_archi:         %8lu B (%.1f KB)  [cubo-esfera 6 islas: mapa 48 KB + pool 16]\n",
+           (unsigned long)sizeof(mw_archi), (double)sizeof(mw_archi) / 1024.0);
+    total += sizeof(mw_archi);
     printf("  subtotal medido:  %8lu B (%.1f KB)  vs PS1 2048 KB / DOS 8192 KB\n",
            (unsigned long)total, (double)total / 1024.0);
     return 0;
@@ -2107,6 +2443,7 @@ int main(int argc, char **argv)
     int light_override = -1;
     int torch_level = -1;
     int weather_kind = -1;
+    const char *archi_arg = 0;
     const char *model_path = 0;
     const char *pack_path = 0;
     fx cx = 0, cy = 0, cz = 0;
@@ -2143,6 +2480,12 @@ int main(int argc, char **argv)
             return towntest();
         } else if (!strcmp(argv[i], "--dungeontest")) {
             return dungeontest();
+        } else if (!strcmp(argv[i], "--architest")) {
+            return architest();
+        } else if (!strcmp(argv[i], "--archiflow")) {
+            return archiflow();
+        } else if (!strcmp(argv[i], "--archimap")) {
+            return archimap();
         } else if (!strcmp(argv[i], "--streamflow")) {
             return streamflow();
         } else if (!strcmp(argv[i], "--planettest")) {
@@ -2195,6 +2538,8 @@ int main(int argc, char **argv)
             quest_accept_shot = 1;
         } else if (!strcmp(argv[i], "--pause")) {
             pause_shot = 1;
+        } else if (!strcmp(argv[i], "--archi") && i + 1 < argc) {
+            archi_arg = argv[++i];
         } else if (!strcmp(argv[i], "--model") && i + 1 < argc) {
             model_path = argv[++i];
         } else if (!strcmp(argv[i], "--pack") && i + 1 < argc) {
@@ -2300,6 +2645,8 @@ int main(int argc, char **argv)
         mw_app_teleport(0, FX(2.2), FX(-5), 0, -50);
     else if (scene == 5)
         mw_app_set_freecam(0);
+    else if (scene == 6)
+        mw_app_set_freecam(0);
     else
         mw_app_teleport(FX(-7), FX(2), 0, 1024, 0);
 
@@ -2345,6 +2692,16 @@ int main(int argc, char **argv)
         mw_app_quest_log(1);
     if (scene == 5 && pause_shot)
         mw_app_pause(1);
+
+    if (scene == 6 && archi_arg) {
+        double au = 32.0, av = 32.0;
+        int af = 0, ayaw = 1024, apitch = -40, an;
+        an = sscanf(archi_arg, "%d,%lf,%lf,%d,%d", &af, &au, &av, &ayaw,
+                    &apitch);
+        if (an >= 4)
+            mw_app_archi_place(af, (fx)(au * 65536.0), (fx)(av * 65536.0),
+                               ayaw, apitch);
+    }
 
     if (scene == 2) {
         int k;
@@ -2544,6 +2901,16 @@ int main(int argc, char **argv)
                    (int)fx_round(mw_app_planet_home_distance()));
             printf("cache: hits=%u misses=%u\n",
                    (unsigned)hits, (unsigned)misses);
+        }
+        if (mw_app_scene() == 6 && mw_app_archi()) {
+            mw_archi *ar = mw_app_archi();
+            printf("archi: cara=%d cruces=%u pool=%d cargas=%u evic=%u "
+                   "scratch=%u necesarios=%u max=%u lod=%u/%u\n",
+                   mw_archi_face(ar), (unsigned)mw_archi_crossings(ar),
+                   mw_archi_slots_ready(ar), (unsigned)ar->loads,
+                   (unsigned)ar->evictions, (unsigned)ar->scratch_builds,
+                   (unsigned)ar->last_needed, (unsigned)ar->needed_max,
+                   (unsigned)ar->last_lod0, (unsigned)ar->last_lod1);
         }
 
         if (!write_ppm(out)) {

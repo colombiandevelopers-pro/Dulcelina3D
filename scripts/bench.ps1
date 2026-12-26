@@ -39,6 +39,10 @@ try {
         $lines.Add($bench)
         Write-Output $bench
     }
+    # Escena 6 (planeta cubo-esfera): informativa, no forma parte del golden.
+    $raw6 = & $exe --scene 6 --frames $Frames --bench --out "build\bench_scene6.ppm"
+    $bench6 = $raw6 | Where-Object { $_ -like "bench,*" } | Select-Object -First 1
+    if ($bench6) { $lines.Add($bench6); Write-Output $bench6 }
 
     if ($Out) {
         $lines | Set-Content -Path $Out -Encoding ascii

@@ -178,6 +178,16 @@ static void pal_color(u8 index, float out[3])
     out[2] = (float)(c & 0xFF) / 255.0f;
 }
 
+/* Indice de paleta de la niebla: respeta el color por escena del nucleo
+ * (mw_render_set_fog_color) para que GL y software mezclen al mismo color. */
+static u8 fog_pal_index(int scene)
+{
+    u8 o = mw_render_fog_color();
+    if (o)
+        return o;
+    return (scene == 2) ? MW_FOG_SPACE : MW_FOG_INDEX;
+}
+
 static void camera_basis(const mw_camera *cam, mw_vec3 *r, mw_vec3 *u,
                          mw_vec3 *f)
 {
@@ -571,7 +581,7 @@ static void setup_fog(void)
         /* El motor ya entrega fog 0..15 por vertice en todas las escenas
          * (terreno, planetas, streaming, particles...). El color depende de
          * la escena: atmosfera planetaria o niebla del horizonte. */
-        pal_color(scene == 2 ? MW_FOG_SPACE : MW_FOG_INDEX, c);
+        pal_color(fog_pal_index(scene), c);
         glEnable(GL_FOG);
         glFogi(GL_FOG_MODE, GL_LINEAR);
         glFogf(GL_FOG_START, 0.0f);
@@ -584,14 +594,14 @@ static void setup_fog(void)
 
     /* Sin extension de fog coord: niebla lineal por distancia aproximada. */
     if (scene == 0) {
-        pal_color(MW_FOG_INDEX, c);
+        pal_color(fog_pal_index(scene), c);
         glEnable(GL_FOG);
         glFogi(GL_FOG_MODE, GL_LINEAR);
         glFogf(GL_FOG_START, 24.0f);
         glFogf(GL_FOG_END, 54.0f);
         glFogfv(GL_FOG_COLOR, c);
     } else if (scene == 2) {
-        pal_color(MW_FOG_SPACE, c);
+        pal_color(fog_pal_index(scene), c);
         glEnable(GL_FOG);
         glFogi(GL_FOG_MODE, GL_LINEAR);
         glFogf(GL_FOG_START, 1.0f);
@@ -1538,7 +1548,7 @@ static int batch_flush_gl3(GLuint id)
         p_glUniform1f(g_b_fog_start, 0.5f);
         p_glUniform1f(g_b_fog_end, 18.0f);
     } else {
-        pal_color(scene == 2 ? MW_FOG_SPACE : MW_FOG_INDEX, fogc);
+        pal_color(fog_pal_index(scene), fogc);
         p_glUniform1f(g_b_fog_on, 1.0f);
         p_glUniform1f(g_b_fog_depth, 0.0f);
         p_glUniform1f(g_b_fog_start, 0.0f);
@@ -1889,7 +1899,7 @@ static void water_flush(void)
         p_glUniform1f(g_w_fog_end, 18.0f);
     } else {
         /* Niebla por vertice (misma que software) con el color de la escena. */
-        pal_color(scene == 2 ? MW_FOG_SPACE : MW_FOG_INDEX, fogc);
+        pal_color(fog_pal_index(scene), fogc);
         p_glUniform1f(g_w_fog_on, 1.0f);
         p_glUniform1f(g_w_fog_start, 0.0f);
         p_glUniform1f(g_w_fog_end, 1.0f);

@@ -62,6 +62,7 @@ CORE = \
   src/world/mw_system.c \
   src/world/mw_living.c \
   src/world/mw_stream.c \
+  src/world/mw_archi.c \
   src/game/mw_input.c \
   src/game/mw_entity.c \
   src/game/mw_physics.c \
@@ -85,9 +86,9 @@ WINSRC = src/platform/win32/mw_gl.c $(VKSRC) \
          src/platform/win32/mw_audio_win32.c src/platform/win32/main_win32.c
 HEADERS = $(wildcard src/core/*.h src/render/*.h src/world/*.h src/game/*.h)
 
-.PHONY: all headless test tests shots planet modelos models convtest gltest bench editor editortest clean
+.PHONY: all headless test tests shots planet planet6 archi modelos models convtest gltest bench editor editortest clean
 
-all: build/motor3d.exe build/motor3d_planeta.exe build/motor3d_modelos.exe build/DEMO.MDL
+all: build/motor3d.exe build/motor3d_planeta.exe build/motor3d_archi.exe build/motor3d_modelos.exe build/DEMO.MDL
 
 build:
 	@if not exist build mkdir build
@@ -133,6 +134,12 @@ planet: build/motor3d_planeta.exe
 build/motor3d_planeta.exe: $(CORE) $(HEADERS) $(WINSRC) | build $(VKDEP)
 	$(CC) $(CFLAGS) -DMW_DEFAULT_SCENE=2 -mwindows -o $@ $(filter %.c,$^) $(WINLIBS)
 
+# Planeta cubo-esfera de 6 islas (escena 6): mismo ejecutable con --renderer sw|gl
+archi planet6: build/motor3d_archi.exe
+
+build/motor3d_archi.exe: $(CORE) $(HEADERS) $(WINSRC) | build $(VKDEP)
+	$(CC) $(CFLAGS) -DMW_DEFAULT_SCENE=6 -mwindows -o $@ $(filter %.c,$^) $(WINLIBS)
+
 modelos: build/motor3d_modelos.exe
 
 build/motor3d_modelos.exe: $(CORE) $(HEADERS) $(WINSRC) | build $(VKDEP)
@@ -161,6 +168,8 @@ test: build/mw3d_headless.exe build/motor3d_editor.exe
 	build/mw3d_headless.exe --towntest
 	build/mw3d_headless.exe --dungeontest
 	build/mw3d_headless.exe --streamflow
+	build/mw3d_headless.exe --architest
+	build/mw3d_headless.exe --archiflow
 	build/motor3d_editor.exe --selftest
 
 tests: build/test_render.exe

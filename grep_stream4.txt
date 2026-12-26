@@ -1,0 +1,23 @@
+66: #define CHECK(cond, name) do { \
+333: printf("[selftest] %s (%d fallos)\n", g_fails ? "FALLO" : "OK", g_fails);
+505: printf("[modeltest] %s (%d fallos)\n", (fails || g_fails) ? "FALLO" : "OK",
+506: fails + g_fails);
+507: return (fails || g_fails) ? 1 : 0;
+593: printf("[scripttest] %s (%d fallos)\n", g_fails ? "FALLO" : "OK", g_fails);
+649: printf("[navtest] %s (%d fallos)\n", g_fails ? "FALLO" : "OK", g_fails);
+704: static mw_stream s;
+888: g_fails);
+1104: g_fails);
+1197: printf("[rpgtest] %s (%d fallos)\n", g_fails ? "FALLO" : "OK", g_fails);
+1201: static int streamtest(void)
+1203: static mw_stream world;
+1204: static mw_stream world2;
+1223: printf("[streamtest] mundo grande + streaming + persistencia\n");
+1506: static mw_stream mem_world;
+1545: printf("[streamtest] %s (%d fallos)\n", g_fails ? "FALLO" : "OK",
+1546: g_fails);
+1592: g_fails);
+1779: printf("[packtest] %s (%d fallos)\n", g_fails ? "FALLO" : "OK", g_fails);
+1820: g_fails);
+2048: } else if (!strcmp(argv[i], "--streamtest")) {
+2049: return streamtest();

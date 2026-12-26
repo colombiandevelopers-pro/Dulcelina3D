@@ -2029,8 +2029,13 @@ static void render_and_submit(int present)
         float fogc[3];
         float tsec = (float)(mw_render_env_tick() & 0xFFFFFFu) * 0.001f;
         int phase;
-        pal_color(under ? MW_PAL_RAMP(MW_HUE_TEAL, 4)
-                        : (scene == 2 ? MW_FOG_SPACE : MW_FOG_INDEX), fogc);
+        {
+            u8 fo = mw_render_fog_color();
+            pal_color(under ? MW_PAL_RAMP(MW_HUE_TEAL, 4)
+                            : (fo ? fo :
+                               (scene == 2 ? MW_FOG_SPACE : MW_FOG_INDEX)),
+                      fogc);
+        }
 
         /* Dos pasadas: 0 = cielo + opacos + billboards + instancing; 1 = agua. */
         for (phase = 0; phase < 2; ++phase) {

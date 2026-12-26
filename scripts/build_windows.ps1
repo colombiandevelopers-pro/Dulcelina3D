@@ -10,4 +10,4 @@ $mingw = "D:\proyectos\macondo\macondo\.toolchain\mingw\mingw64"
 $env:PATH = "$mingw\bin;" + $env:PATH
 & "$mingw\bin\mingw32-make.exe" all headless
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-Write-Host "OK: build/motor3d.exe, build/motor3d_planeta.exe, build/motor3d_modelos.exe, build/mw3d_headless.exe y build/DEMO.MDL"
+Write-Host "OK: build/motor3d.exe, build/motor3d_planeta.exe, build/motor3d_archi.exe, build/motor3d_modelos.exe, build/mw3d_headless.exe y build/DEMO.MDL"

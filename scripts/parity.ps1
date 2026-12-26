@@ -46,7 +46,8 @@ try {
         @{ tag = "planeta";    args = "--scene 2";          mean = 6.5; bad = 2.0; known = "" },
         @{ tag = "modelos";    args = "--scene 3";          mean = 8.5; bad = 2.0; known = "" },
         @{ tag = "mundo_vivo"; args = "--scene 4";          mean = 7.5; bad = 2.5; known = "" },
-        @{ tag = "streaming";  args = "--scene 5 --player"; mean = 5.5; bad = 2.5; known = "" }
+        @{ tag = "streaming";  args = "--scene 5 --player"; mean = 5.5; bad = 2.5; known = "" },
+        @{ tag = "islas6";     args = "--scene 6";          mean = 6.5; bad = 2.0; known = "" }
     )
     $mask = @("--mask-top", "56", "--mask-bottom", "10", "--blur", "4")
 
